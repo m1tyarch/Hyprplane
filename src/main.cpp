@@ -2,9 +2,14 @@
 // touchpad swipes along both axes.
 //
 // Lua API (available once the plugin is loaded):
+//   hl.plugin.hyprplane.setup({ row_stride = 100, external_base = 1000,
+//                               max_rows = 4, max_cols = 10, grow_one_step = true })
 //   hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" | "vertical" })
+//   hl.plugin.hyprplane.move("left" | "right" | "up" | "down")
+//   hl.plugin.hyprplane.move_window("left" | "right" | "up" | "down")
 
 #include "debug.hpp"
+#include "navigate.hpp"
 #include "settings.hpp"
 #include "swipe.hpp"
 
@@ -58,6 +63,58 @@ namespace {
         return 0;
     }
 
+    int luaSetup(lua_State* L) {
+        namespace Internal = Config::Lua::Bindings::Internal;
+
+        if (!lua_istable(L, 1))
+            return Internal::configError(L, "hyprplane.setup: expected a table");
+
+        auto        next   = hyprplane::SSettings{};
+        const auto  NUMBER = [&](const char* field, int& into, int min, int max) -> bool {
+            const auto VALUE = Internal::tableOptNum(L, 1, field);
+            if (!VALUE)
+                return true;
+            if (*VALUE < min || *VALUE > max)
+                return false;
+            into = int(*VALUE);
+            return true;
+        };
+
+        if (!NUMBER("row_stride", next.scheme.rowStride, 10, 100000))
+            return Internal::configError(L, "hyprplane.setup: \"row_stride\" must be from 10 to 100000");
+        if (!NUMBER("external_base", next.scheme.externalBase, 1, 1000000))
+            return Internal::configError(L, "hyprplane.setup: \"external_base\" must be from 1 to 1000000");
+        if (!NUMBER("max_rows", next.bounds.maxRows, 1, 100))
+            return Internal::configError(L, "hyprplane.setup: \"max_rows\" must be from 1 to 100");
+        if (!NUMBER("max_cols", next.bounds.maxCols, 1, next.scheme.rowStride - 1))
+            return Internal::configError(L, "hyprplane.setup: \"max_cols\" must be from 1 to row_stride - 1");
+        if (const auto GROW = Internal::tableOptBool(L, 1, "grow_one_step"))
+            next.bounds.growOneStep = *GROW;
+
+        hyprplane::settings() = next;
+        return 0;
+    }
+
+    int luaMove(lua_State* L, bool carryWindow) {
+        namespace Internal = Config::Lua::Bindings::Internal;
+
+        const char* NAME      = lua_isstring(L, 1) ? lua_tostring(L, 1) : nullptr;
+        const auto  DIRECTION = NAME ? hyprplane::directionFrom(NAME) : std::nullopt;
+        if (!DIRECTION)
+            return Internal::configError(L, "hyprplane.move: expected \"left\", \"right\", \"up\" or \"down\"");
+
+        hyprplane::navigate(*DIRECTION, carryWindow);
+        return 0;
+    }
+
+    int luaMoveFocus(lua_State* L) {
+        return luaMove(L, false);
+    }
+
+    int luaMoveWindow(lua_State* L) {
+        return luaMove(L, true);
+    }
+
 }
 
 hyprplane::SSettings& hyprplane::settings() {
@@ -79,12 +136,18 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw std::runtime_error("[hyprplane] version mismatch");
     }
 
+    HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "setup", luaSetup);
     HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "gesture", luaGesture);
+    HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "move", luaMoveFocus);
+    HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "move_window", luaMoveWindow);
 
     hyprplane::registerDebugCommands(g_handle);
 
     // A reload empties Hyprland's gesture registry before the config runs again.
-    static auto PRERELOAD = Event::bus()->m_events.config.preReload.listen([] { g_registrations.clear(); });
+    static auto PRERELOAD = Event::bus()->m_events.config.preReload.listen([] {
+        g_registrations.clear();
+        hyprplane::settings() = {}; // a setup() call removed from the config must not linger
+    });
 
     // The config ran before this function existed; run it again so its
     // hl.plugin.hyprplane calls take effect.

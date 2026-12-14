@@ -1,5 +1,7 @@
 #include "swipe.hpp"
 #include "settings.hpp"
+#include "slide.hpp"
+#include "workspaces.hpp"
 
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
@@ -19,34 +21,6 @@ using Hyprutils::Math::Vector2D;
 
 namespace hyprplane {
 
-    namespace {
-
-        State::Workspace::STarget targetFor(WorkspaceNumber id, const PHLMONITOR& monitor) {
-            return State::Workspace::resolver()->getWorkspaceTargetFromString(std::to_string(id), monitor);
-        }
-
-        PHLWORKSPACE existing(std::optional<WorkspaceNumber> id, const PHLMONITOR& monitor) {
-            if (!id)
-                return nullptr;
-            const auto target = targetFor(*id, monitor);
-            return target.valid() ? State::Workspace::state()->find(target) : nullptr;
-        }
-
-        Occupancy occupancyOf(const PHLMONITOR& monitor) {
-            Occupancy occupancy;
-            for (const auto& ws : State::Workspace::state()->workspaces()) {
-                if (ws->m_monitor != monitor || ws->type() == Workspace::eWorkspaceType::SPECIAL)
-                    continue;
-                if (const auto ID = ws->numberedID())
-                    occupancy.existing.push_back(*ID);
-            }
-            if (const auto ACTIVE = monitor->m_activeWorkspace)
-                occupancy.originHasWindows = ACTIVE->getWindowCount() > 0;
-            return occupancy;
-        }
-
-    }
-
     CPlaneSwipeGesture::CPlaneSwipeGesture(Axis axis) : m_axis(axis) {}
 
     CPlaneSwipeGesture::~CPlaneSwipeGesture() {
@@ -55,18 +29,6 @@ namespace hyprplane {
 
     bool CPlaneSwipeGesture::isDirectionSensitive() {
         return true;
-    }
-
-    Vector2D CPlaneSwipeGesture::along(double distance) const {
-        return m_axis == Axis::Horizontal ? Vector2D{distance, 0.0} : Vector2D{0.0, distance};
-    }
-
-    double CPlaneSwipeGesture::span() const {
-        static auto PGAP    = CConfigValue<Config::INTEGER>("general:gaps_workspaces");
-        const auto  MONITOR = m_monitor.lock();
-        if (!MONITOR)
-            return 0;
-        return (m_axis == Axis::Horizontal ? MONITOR->m_size.x : MONITOR->m_size.y) + *PGAP;
     }
 
     bool CPlaneSwipeGesture::originStillValid() const {
@@ -192,24 +154,25 @@ namespace hyprplane {
         m_speedSamples++;
 
         const auto MONITOR = m_monitor.lock();
-        const auto SPAN    = span();
         const auto TOWARD  = m_delta < 0 ? m_previousId : m_nextId;
         const auto AWAY    = m_delta < 0 ? m_nextId : m_previousId;
 
         // Only the neighbour on the side being pulled in stays on screen.
-        if (const auto OTHER = existing(AWAY, MONITOR); OTHER && OTHER != m_origin)
+        if (const auto OTHER = findWorkspace(AWAY, MONITOR); OTHER && OTHER != m_origin)
             letGo(OTHER, true);
 
         take(m_origin);
-        const auto ORIGIN_OFFSET = along(-m_delta / DISTANCE * SPAN);
+        // Fingers moved by m_delta out of DISTANCE: the origin moves by that
+        // share of a screen away from the neighbour coming in.
+        const auto ORIGIN_OFFSET = sideOf(MONITOR, m_axis, +1) * (-m_delta / DISTANCE);
         m_origin->m_renderOffset->setValueAndWarp(ORIGIN_OFFSET);
         m_origin->updateWindowDecos();
 
         if (m_delta != 0) {
-            if (const auto NEIGHBOR = existing(TOWARD, MONITOR); NEIGHBOR && NEIGHBOR != m_origin) {
+            if (const auto NEIGHBOR = findWorkspace(TOWARD, MONITOR); NEIGHBOR && NEIGHBOR != m_origin) {
                 take(NEIGHBOR);
                 NEIGHBOR->m_alpha->setValueAndWarp(1.F);
-                NEIGHBOR->m_renderOffset->setValueAndWarp(ORIGIN_OFFSET + along(m_delta < 0 ? -SPAN : SPAN));
+                NEIGHBOR->m_renderOffset->setValueAndWarp(ORIGIN_OFFSET + sideOf(MONITOR, m_axis, m_delta < 0 ? -1 : +1));
                 NEIGHBOR->updateWindowDecos();
             }
         }
@@ -232,11 +195,10 @@ namespace hyprplane {
         const double DISTANCE      = std::max<int64_t>(*PDISTANCE, 1);
         const auto   MONITOR       = m_monitor.lock();
         const auto   ORIGIN        = m_origin;
-        const auto   SPAN          = span();
         const auto   TOWARD_ID     = m_delta < 0 ? m_previousId : m_nextId;
-        auto         neighbor      = existing(TOWARD_ID, MONITOR);
+        auto         neighbor      = findWorkspace(TOWARD_ID, MONITOR);
         const auto   ORIGIN_OFFSET = ORIGIN->m_renderOffset->value();
-        const auto   SIDE          = along(m_delta < 0 ? -SPAN : SPAN);
+        const auto   SIDE          = sideOf(MONITOR, m_axis, m_delta < 0 ? -1 : +1);
 
         const bool   FAST_ENOUGH = *PFORCESPEED != 0 && m_averageSpeed >= *PFORCESPEED;
         const bool   FAR_ENOUGH  = std::abs(m_delta) >= DISTANCE * *PCANCELRATIO;
@@ -256,7 +218,7 @@ namespace hyprplane {
         const auto NEIGHBOR_OFFSET = neighbor ? neighbor->m_renderOffset->value() : ORIGIN_OFFSET + SIDE;
 
         if (!neighbor) {
-            neighbor = State::Workspace::state()->create(targetFor(*TOWARD_ID, MONITOR), MONITOR);
+            neighbor = State::Workspace::state()->create(targetOf(*TOWARD_ID, MONITOR), MONITOR);
             if (!neighbor || !originStillValid()) {
                 cancel();
                 return;
@@ -270,19 +232,9 @@ namespace hyprplane {
             return;
         }
 
-        // changeWorkspace started its own slide along the global animation
-        // style. Replace it: continue from where the fingers left both
-        // workspaces, along this gesture's axis.
-        neighbor->m_renderOffset->setValue(NEIGHBOR_OFFSET);
-        *neighbor->m_renderOffset = Vector2D{};
-        neighbor->m_alpha->setValueAndWarp(1.F);
-
-        ORIGIN->m_renderOffset->setValue(ORIGIN_OFFSET);
-        *ORIGIN->m_renderOffset = Vector2D{} - SIDE;
-        ORIGIN->m_alpha->setValueAndWarp(1.F);
-
+        // Continue from where the fingers left both workspaces.
+        settle(ORIGIN, ORIGIN_OFFSET, neighbor, NEIGHBOR_OFFSET, SIDE);
         g_pInputManager->unconstrainMouse();
-        g_pHyprRenderer->damageMonitor(MONITOR);
 
         letGoAll();
         reset();

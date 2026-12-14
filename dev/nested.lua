@@ -20,6 +20,7 @@ hl.config({
 hl.plugin.load(os.getenv("HYPRPLANE_SO"))
 
 if hl.plugin.hyprplane then
+    hl.plugin.hyprplane.setup({ max_rows = 4, max_cols = 10 })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "vertical" })
 end

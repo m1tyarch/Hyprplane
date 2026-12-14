@@ -31,7 +31,7 @@ pkg_check_modules(hyprland_deps REQUIRED IMPORTED_TARGET
     lua
 )
 
-add_library(hyprplane SHARED src/main.cpp src/swipe.cpp src/debug.cpp)
+add_library(hyprplane SHARED src/main.cpp src/swipe.cpp src/slide.cpp src/navigate.cpp src/workspaces.cpp src/debug.cpp)
 target_link_libraries(hyprplane PRIVATE hyprplane_grid PkgConfig::hyprland_deps)
 target_compile_options(hyprplane PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-c++11-narrowing)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

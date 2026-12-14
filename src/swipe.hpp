@@ -37,8 +37,6 @@ namespace hyprplane {
             bool            wasForced = false;
         };
 
-        Hyprutils::Math::Vector2D along(double distance) const;
-        double                    span() const;
         bool                      originStillValid() const;
 
         void                      take(const PHLWORKSPACE& workspace);
