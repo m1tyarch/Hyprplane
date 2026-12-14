@@ -4,7 +4,7 @@
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
-#include <hyprland/src/config/shared/animation/AnimationTree.hpp>
+#include <hyprland/src/devices/IKeyboard.hpp>
 #include <hyprland/src/config/shared/complex/ComplexDataTypes.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
@@ -31,18 +31,31 @@ namespace hyprplane {
         constexpr float DEPTH      = 0.09F; // of the monitor's shorter side
         constexpr int   STRIPS     = 48;    // steps of the gradient
 
-        // A flash rests at full strength this long before it fades, or it is
-        // gone before the eye catches it.
-        constexpr auto  FLASH_HOLD = std::chrono::milliseconds(150);
+        // How it moves: its own soft curves, independent of how snappy the
+        // user's fades are. Speeds are in tenths of a second, as in Hyprland.
+        constexpr const char* CURVE      = "hyprplaneGlow";
+        constexpr float       RISE_SPEED = 2.5F; // 250 ms in
+        constexpr float       FADE_SPEED = 6.0F; // 600 ms out
+
+        // A wheel step has no key to hold: its pulse rests at full strength
+        // this long before it fades.
+        constexpr auto PULSE_HOLD = std::chrono::milliseconds(150);
 
         struct SState {
             PHLMONITORREF       monitor;
             Edge                edge = Edge::Left;
             PHLANIMVAR<float>   strength;
-            uint64_t            pulse = 0; // which flash a callback belongs to
+
+            SP<Hyprutils::Animation::SAnimationPropertyConfig> rise, fade;
+
+            uint64_t            pulse     = 0; // which pulse a callback belongs to
             uint64_t            heldPulse = 0;
-            SP<CEventLoopTimer> fadeTimer;
-            CHyprSignalListener render;
+            SP<CEventLoopTimer> pulseTimer;
+
+            uint32_t            keyInFlight = 0; // the key being handled right now
+            uint32_t            heldKey     = 0; // the key keeping the glow lit
+
+            CHyprSignalListener render, key, reloaded;
         };
 
         SState& state() {
@@ -50,8 +63,19 @@ namespace hyprplane {
             return s;
         }
 
-        SP<Hyprutils::Animation::SAnimationPropertyConfig> animation(const char* name) {
-            return Config::animationTree()->getAnimationPropertyConfig(name);
+        SP<Hyprutils::Animation::SAnimationPropertyConfig> curve(float speed) {
+            auto config             = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
+            config->overridden      = true;
+            config->internalBezier  = CURVE;
+            config->internalSpeed   = speed;
+            config->internalEnabled = 1;
+            config->pValues         = config;
+            return config;
+        }
+
+        void defineCurve() {
+            // Ease in and out (a sine curve): no jolt at either end.
+            Animation::mgr()->addBezierWithName(CURVE, {0.37, 0.0}, {0.63, 1.0});
         }
 
         // The glow takes the accent colour of the user's focused-window border,
@@ -64,11 +88,18 @@ namespace hyprplane {
             return colour;
         }
 
+        void rise() {
+            auto& s = state();
+            s.strength->setConfig(s.rise);
+            *s.strength = 1.F;
+        }
+
         void fadeOut() {
             auto& s = state();
             if (!s.strength)
                 return;
-            s.strength->setConfig(animation("fadeOut"));
+            s.heldKey = 0;
+            s.strength->setConfig(s.fade);
             *s.strength = 0.F;
         }
 
@@ -124,17 +155,38 @@ namespace hyprplane {
 
     void glow::init() {
         auto& s = state();
-        Animation::mgr()->createAnimation(0.F, s.strength, animation("fadeIn"), AVARDAMAGE_NONE);
+        defineCurve();
+        s.rise = curve(RISE_SPEED);
+        s.fade = curve(FADE_SPEED);
+
+        Animation::mgr()->createAnimation(0.F, s.strength, s.rise, AVARDAMAGE_NONE);
         s.strength->setUpdateCallback([](auto) { damage(); });
 
-        s.fadeTimer = makeShared<CEventLoopTimer>(
+        s.pulseTimer = makeShared<CEventLoopTimer>(
             std::nullopt,
             [](SP<CEventLoopTimer>, void*) {
                 if (state().heldPulse == state().pulse)
                     fadeOut();
             },
             nullptr);
-        g_pEventLoopManager->addTimer(s.fadeTimer);
+        g_pEventLoopManager->addTimer(s.pulseTimer);
+
+        // Hyprland reports a key before running its binds, so a move made by a
+        // bind can tell which key caused it, and keep the glow while it is held.
+        s.key = Event::bus()->m_events.input.keyboard.key.listen([](const IKeyboard::SKeyEvent& e, Event::SCallbackInfo&) {
+            auto& s = state();
+            if (e.state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+                s.keyInFlight = e.keycode;
+                g_pEventLoopManager->doLater([KEY = e.keycode] {
+                    if (state().keyInFlight == KEY)
+                        state().keyInFlight = 0;
+                });
+            } else if (s.heldKey && e.keycode == s.heldKey)
+                fadeOut();
+        });
+
+        // Make sure the curve exists whatever a config reload does to curves.
+        s.reloaded = Event::bus()->m_events.config.reloaded.listen([] { defineCurve(); });
 
         // After windows, before the bar and notifications on top of them.
         s.render = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& e) {
@@ -148,9 +200,11 @@ namespace hyprplane {
         auto& s = state();
         damage();
         s.render.reset();
-        if (s.fadeTimer) {
-            g_pEventLoopManager->removeTimer(s.fadeTimer);
-            s.fadeTimer.reset();
+        s.key.reset();
+        s.reloaded.reset();
+        if (s.pulseTimer) {
+            g_pEventLoopManager->removeTimer(s.pulseTimer);
+            s.pulseTimer.reset();
         }
         if (s.strength) {
             s.strength->resetAllCallbacks();
@@ -164,7 +218,8 @@ namespace hyprplane {
         if (!s.strength || !settings().deadEndGlow)
             return;
         aim(monitor, edge);
-        s.pulse++; // a running flash must not fade a held glow
+        s.pulse++; // a running pulse must not fade a held glow
+        s.heldKey = 0;
         s.strength->setValueAndWarp(std::clamp(strength, 0.F, 1.F));
         damage();
     }
@@ -177,21 +232,29 @@ namespace hyprplane {
         fadeOut();
     }
 
-    void glow::flash(const PHLMONITOR& monitor, Edge edge) {
+    void glow::press(const PHLMONITOR& monitor, Edge edge) {
         auto& s = state();
         if (!s.strength || !settings().deadEndGlow)
             return;
         aim(monitor, edge);
-
         const auto PULSE = ++s.pulse;
-        s.strength->setConfig(animation("fadeIn"));
-        *s.strength = 1.F;
+
+        // From a key: lit for as long as the key is down.
+        if (s.keyInFlight) {
+            s.heldKey = s.keyInFlight;
+            rise();
+            return;
+        }
+
+        // From the wheel: rise, rest a moment, fade.
+        s.heldKey = 0;
+        rise();
         s.strength->setCallbackOnEnd([PULSE](auto) {
             auto& s = state();
-            if (s.pulse != PULSE || !s.fadeTimer)
+            if (s.pulse != PULSE || !s.pulseTimer)
                 return;
             s.heldPulse = PULSE;
-            s.fadeTimer->updateTimeout(FLASH_HOLD);
+            s.pulseTimer->updateTimeout(PULSE_HOLD);
         });
     }
 

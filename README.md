@@ -15,8 +15,9 @@ below; let go and it slides on from where your fingers left it.
 - keyboard and mouse moves with the same rules, sliding along their own axis
 - the plane grows on demand: one empty column or row past what is in use
 - dead ends glow: where you cannot go further, that edge of the screen lights
-  up in your border accent colour. A swipe makes it glow as hard as you pull,
-  a key press flashes it. (Moving the workspace instead would be invisible on
+  up in your border accent colour. A swipe makes it glow as hard as you pull;
+  a key keeps it lit while held; a wheel step gives a short pulse. It eases in
+  and fades out softly on its own curve. (Moving the workspace instead would be invisible on
   an empty one: the wallpaper never moves.)
 - a separate row for an external monitor
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives

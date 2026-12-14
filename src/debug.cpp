@@ -7,10 +7,14 @@
 //   hyprctl hyprplane-swipe begin 3
 //   hyprctl hyprplane-swipe move 0 -150 30     (dx dy [steps])
 //   hyprctl hyprplane-swipe end
+//   hyprctl hyprplane-swipe key left           (a key press whose bind moves left)
+//   hyprctl hyprplane-swipe keyup              (its release)
 
 #include "debug.hpp"
+#include "navigate.hpp"
 
 #include <hyprland/src/Compositor.hpp>
+#include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/managers/input/trackpad/TrackpadGestures.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 
@@ -22,6 +26,13 @@
 namespace {
 
     uint32_t g_fingers = 0;
+
+    constexpr uint32_t FAKE_KEYCODE = 105; // KEY_LEFT; any code works
+
+    void emitKey(wl_keyboard_key_state state) {
+        Event::SCallbackInfo info;
+        Event::bus()->m_events.input.keyboard.key.emit(IKeyboard::SKeyEvent{.timeMs = 0, .keycode = FAKE_KEYCODE, .updateMods = false, .state = state}, info);
+    }
 
     std::string run(const std::string& command) {
         std::istringstream       in(command);
@@ -50,7 +61,22 @@ namespace {
             return "ok";
         }
 
-        return "usage: hyprplane-swipe begin <fingers> | move <dx> <dy> [steps] | end";
+        // The order Hyprland uses for a real key: the key event first, then the bind.
+        if (words.size() >= 3 && words[1] == "key") {
+            const auto DIRECTION = hyprplane::directionFrom(words[2]);
+            if (!DIRECTION)
+                return "unknown direction";
+            emitKey(WL_KEYBOARD_KEY_STATE_PRESSED);
+            hyprplane::navigate(*DIRECTION, false);
+            return "ok";
+        }
+
+        if (words.size() >= 2 && words[1] == "keyup") {
+            emitKey(WL_KEYBOARD_KEY_STATE_RELEASED);
+            return "ok";
+        }
+
+        return "usage: hyprplane-swipe begin <fingers> | move <dx> <dy> [steps] | end | key <direction> | keyup";
     }
 
 }

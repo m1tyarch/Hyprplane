@@ -46,7 +46,7 @@ namespace hyprplane {
         const auto& SETTINGS = settings();
         const auto  TARGET   = travel(*ID, AXIS, STEP, occupancyOf(MONITOR), carryWindow, SETTINGS.scheme, SETTINGS.bounds);
         if (!TARGET) {
-            glow::flash(MONITOR, edgeOf(AXIS, STEP));
+            glow::press(MONITOR, edgeOf(AXIS, STEP));
             return;
         }
 

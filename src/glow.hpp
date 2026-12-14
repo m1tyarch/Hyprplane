@@ -32,8 +32,9 @@ namespace hyprplane {
         // Let a held glow fade out.
         void release();
 
-        // A brief pulse, for a key press or wheel step into a dead end.
-        void flash(const PHLMONITOR& monitor, Edge edge);
+        // A key or wheel step into a dead end. A key keeps the glow lit until
+        // it is released; a wheel step gets a short pulse.
+        void press(const PHLMONITOR& monitor, Edge edge);
 
     }
 
