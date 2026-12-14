@@ -114,3 +114,7 @@ copy atomically.
   a new Hyprland may need code changes, not just a rebuild.
 - At the edge of the plane a swipe stops dead; there is no rubber-band.
 - One swipe distance for both axes, although a touchpad is shorter than it is wide.
+
+## License
+
+BSD 3-Clause, see [LICENSE](LICENSE).

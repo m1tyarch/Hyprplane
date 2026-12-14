@@ -153,7 +153,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // hl.plugin.hyprplane calls take effect.
     HyprlandAPI::reloadConfig();
 
-    return {"hyprplane", "Workspaces as a plane, with 1:1 swipes along both axes", "m1tya", "0.1.0"};
+    return {"hyprplane", "Workspaces as a plane, with 1:1 swipes along both axes", "m1tyarch", "0.1.0"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
