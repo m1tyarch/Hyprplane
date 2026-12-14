@@ -1,0 +1,116 @@
+# hyprplane
+
+Numbered Hyprland workspaces as one plane of rows and columns, with touchpad
+swipes that follow your fingers along both axes.
+
+Hyprland's own workspace swipe moves only along one axis, chosen globally by
+the animation style, and only to the workspace whose number is one higher or
+lower. On a grid of workspaces that means horizontal swipes spill into the next
+row and vertical swipes are not possible at all. hyprplane gives every axis its
+own swipe: swipe halfway up and you see half of this row and half of the one
+below; let go and it slides on from where your fingers left it.
+
+- 1:1 swipes horizontally and vertically, with the same distance, cancel ratio
+  and flick speed as Hyprland's `gestures:workspace_swipe_*` settings
+- keyboard and mouse moves with the same rules, sliding along their own axis
+- the plane grows on demand: one empty column or row past what is in use
+- a separate row for an external monitor
+- no hooks into Hyprland internals: it registers an ordinary gesture and drives
+  the same workspace render offsets Hyprland's swipe uses
+
+Built for and tested with Hyprland 0.57.2 and its Lua config.
+
+## Layout
+
+| Row | Workspaces | Notes |
+| --- | --- | --- |
+| 0 | 1001, 1002, ... | external monitor; horizontal only |
+| 1 | 1, 2, ... | |
+| 2 | 101, 102, ... | |
+| N | (N − 1) × 100 + column | |
+
+The stride (100) and the external base (1000) are configurable.
+
+## Install
+
+Needs the Hyprland headers (shipped with the Arch `hyprland` package), CMake and
+Ninja.
+
+```sh
+./install.sh
+```
+
+It builds the plugin, runs the tests, installs it to
+`~/.local/lib/hyprplane/libhyprplane.so` and swaps it into the running
+Hyprland. **Run it again after every Hyprland update**: a plugin only loads
+into the exact Hyprland build it was compiled against.
+
+## Configure
+
+```lua
+hl.plugin.load(os.getenv("HOME") .. "/.local/lib/hyprplane/libhyprplane.so")
+
+if hl.plugin.hyprplane then
+    hl.plugin.hyprplane.setup({
+        row_stride = 100,       -- row N starts at (N - 1) * row_stride + 1
+        external_base = 1000,   -- row 0 is external_base + 1, + 2, ...
+        max_rows = 4,
+        max_cols = 10,
+        grow_one_step = true,   -- only one empty column/row past what is in use
+    })
+    hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" })
+    hl.plugin.hyprplane.gesture({ fingers = 3, axis = "vertical" })
+
+    hl.bind("SUPER + left", function() hl.plugin.hyprplane.move("left") end)
+    hl.bind("SUPER + CTRL + left", function() hl.plugin.hyprplane.move_window("left") end)
+end
+```
+
+The config runs once before the plugin is loaded, so guard the calls with
+`if hl.plugin.hyprplane` and keep a fallback in the `else` branch if you want
+one. When the plugin loads it reloads the config, and the calls take effect.
+
+`move` and `move_window` take `"left"`, `"right"`, `"up"` or `"down"`. While a
+special workspace is open, a move closes it instead. `move_window` takes the
+focused window along and may go past the one-empty-step limit.
+
+## How it works
+
+| File | Role |
+| --- | --- |
+| `src/grid.*` | the plane model: IDs ↔ cells, neighbours, bounds, growth. No Hyprland dependency; tested in `tests/` |
+| `src/swipe.*` | the gesture: one instance per axis, registered in Hyprland's trackpad gesture registry |
+| `src/navigate.*` | keyboard and mouse moves |
+| `src/slide.*` | the one animation: two workspaces sliding past each other along an axis |
+| `src/workspaces.*` | the bridge between the model and Hyprland's workspaces |
+| `src/main.cpp` | plugin entry, Lua API |
+| `src/debug.*` | a synthetic touchpad for testing |
+
+## Develop
+
+```sh
+cmake -S . -B build -G Ninja && ninja -C build && ctest --test-dir build
+```
+
+A nested Hyprland does not receive touchpad gestures, so the plugin has a
+synthetic touchpad, enabled only when Hyprland starts with `HYPRPLANE_DEBUG=1`:
+
+```sh
+dev/nested.sh &                                   # nested Hyprland with build/libhyprplane.so
+dev/scene.sh <instance> "2:#a03030" "102:#3050b0" # labelled windows on workspaces
+hyprctl -i <instance> hyprplane-swipe begin 3
+hyprctl -i <instance> hyprplane-swipe move 0 -150 30   # dx dy [steps]
+WAYLAND_DISPLAY=wayland-2 grim halfway.png
+hyprctl -i <instance> hyprplane-swipe end
+```
+
+Never load a build straight from `build/` into your main session: the linker
+rewrites the file in place, under a running Hyprland. `install.sh` installs a
+copy atomically.
+
+## Limits
+
+- Hyprland 0.57 with the Lua config. Internal APIs change between releases;
+  a new Hyprland may need code changes, not just a rebuild.
+- At the edge of the plane a swipe stops dead; there is no rubber-band.
+- One swipe distance for both axes, although a touchpad is shorter than it is wide.
