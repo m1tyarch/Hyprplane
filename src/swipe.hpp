@@ -57,6 +57,7 @@ namespace hyprplane {
         int                            m_initialDirection = 0;
         float                          m_averageSpeed     = 0;
         int                            m_speedSamples     = 0;
+        bool                           m_glowing          = false;
 
         std::vector<SParticipant>      m_participants;
     };

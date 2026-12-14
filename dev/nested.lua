@@ -4,7 +4,7 @@
 hl.monitor({ output = "", mode = "1280x720", position = "auto", scale = 1 })
 
 hl.config({
-    general = { gaps_in = 0, gaps_out = 0, border_size = 0 },
+    general = { gaps_in = 0, gaps_out = 0, border_size = 0, col = { active_border = "rgba(33ccffee)" } },
     decoration = { rounding = 0 },
     gestures = {
         workspace_swipe_distance = 300,
@@ -16,6 +16,11 @@ hl.config({
     },
     misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
 })
+
+-- Same fade timing as the main config, so the edge glow looks the same.
+hl.curve("easeOutExpo", { type = "bezier", points = { {0.16, 1}, {0.3, 1} } })
+hl.animation({ leaf = "fadeIn",  enabled = true, speed = 1.5, bezier = "easeOutExpo" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.2, bezier = "easeOutExpo" })
 
 hl.plugin.load(os.getenv("HYPRPLANE_SO"))
 

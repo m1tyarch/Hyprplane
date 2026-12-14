@@ -1,0 +1,198 @@
+#include "glow.hpp"
+#include "settings.hpp"
+
+#include <hyprland/src/Compositor.hpp>
+#include <hyprland/src/animation/AnimationManager.hpp>
+#include <hyprland/src/config/ConfigValue.hpp>
+#include <hyprland/src/config/shared/animation/AnimationTree.hpp>
+#include <hyprland/src/config/shared/complex/ComplexDataTypes.hpp>
+#include <hyprland/src/event/EventBus.hpp>
+#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
+#include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/render/pass/RectPassElement.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace hyprplane {
+
+    Edge edgeOf(Axis axis, int step) {
+        if (axis == Axis::Horizontal)
+            return step < 0 ? Edge::Left : Edge::Right;
+        return step < 0 ? Edge::Top : Edge::Bottom;
+    }
+
+    namespace {
+
+        // How the glow looks. Deliberately quiet: a hint, not an alarm.
+        constexpr float PEAK_ALPHA = 0.30F; // at the very edge, full strength
+        constexpr float DEPTH      = 0.09F; // of the monitor's shorter side
+        constexpr int   STRIPS     = 48;    // steps of the gradient
+
+        // A flash rests at full strength this long before it fades, or it is
+        // gone before the eye catches it.
+        constexpr auto  FLASH_HOLD = std::chrono::milliseconds(150);
+
+        struct SState {
+            PHLMONITORREF       monitor;
+            Edge                edge = Edge::Left;
+            PHLANIMVAR<float>   strength;
+            uint64_t            pulse = 0; // which flash a callback belongs to
+            uint64_t            heldPulse = 0;
+            SP<CEventLoopTimer> fadeTimer;
+            CHyprSignalListener render;
+        };
+
+        SState& state() {
+            static SState s;
+            return s;
+        }
+
+        SP<Hyprutils::Animation::SAnimationPropertyConfig> animation(const char* name) {
+            return Config::animationTree()->getAnimationPropertyConfig(name);
+        }
+
+        // The glow takes the accent colour of the user's focused-window border,
+        // so it belongs to the rest of their desktop.
+        CHyprColor accent() {
+            static auto PACTIVE   = CConfigValue<Config::IComplexConfigValue>("general:col.active_border");
+            const auto* GRADIENT  = sc<Config::CGradientValueData*>(PACTIVE.ptr());
+            CHyprColor  colour    = GRADIENT && !GRADIENT->m_colors.empty() ? GRADIENT->m_colors.front() : CHyprColor{1.0, 1.0, 1.0, 1.0};
+            colour.a              = 1.0;
+            return colour;
+        }
+
+        void fadeOut() {
+            auto& s = state();
+            if (!s.strength)
+                return;
+            s.strength->setConfig(animation("fadeOut"));
+            *s.strength = 0.F;
+        }
+
+        void damage() {
+            if (const auto MONITOR = state().monitor.lock())
+                g_pHyprRenderer->damageMonitor(MONITOR);
+        }
+
+        // Points the glow at a monitor and edge, clearing the old spot if it moves.
+        void aim(const PHLMONITOR& monitor, Edge edge) {
+            auto& s = state();
+            if (s.monitor.lock() != monitor || s.edge != edge)
+                damage();
+            s.monitor = monitor;
+            s.edge    = edge;
+        }
+
+        void draw(Render::CRenderContext& ctx, const PHLMONITOR& monitor) {
+            const auto& s     = state();
+            const float LEVEL = s.strength ? s.strength->value() : 0.F;
+            if (LEVEL <= 0.002F)
+                return;
+
+            const double W     = monitor->m_transformedSize.x;
+            const double H     = monitor->m_transformedSize.y;
+            const double DEPTH_PX = std::round(std::min(W, H) * DEPTH);
+            const double STEP  = DEPTH_PX / STRIPS;
+            const auto   COLOUR = accent();
+
+            for (int i = 0; i < STRIPS; i++) {
+                // Quadratic falloff from the edge inward.
+                const double T     = (i + 0.5) / STRIPS;
+                const float  ALPHA = PEAK_ALPHA * LEVEL * float((1.0 - T) * (1.0 - T));
+                const double AT    = std::round(i * STEP);
+                const double SIZE  = std::round((i + 1) * STEP) - AT;
+
+                CBox box;
+                switch (s.edge) {
+                    case Edge::Left: box = {AT, 0, SIZE, H}; break;
+                    case Edge::Right: box = {W - AT - SIZE, 0, SIZE, H}; break;
+                    case Edge::Top: box = {0, AT, W, SIZE}; break;
+                    case Edge::Bottom: box = {0, H - AT - SIZE, W, SIZE}; break;
+                }
+
+                CRectPassElement::SRectData rect;
+                rect.box   = box;
+                rect.color = COLOUR.modifyA(ALPHA);
+                ctx.m_pass.add(makeUnique<CRectPassElement>(rect));
+            }
+        }
+
+    }
+
+    void glow::init() {
+        auto& s = state();
+        Animation::mgr()->createAnimation(0.F, s.strength, animation("fadeIn"), AVARDAMAGE_NONE);
+        s.strength->setUpdateCallback([](auto) { damage(); });
+
+        s.fadeTimer = makeShared<CEventLoopTimer>(
+            std::nullopt,
+            [](SP<CEventLoopTimer>, void*) {
+                if (state().heldPulse == state().pulse)
+                    fadeOut();
+            },
+            nullptr);
+        g_pEventLoopManager->addTimer(s.fadeTimer);
+
+        // After windows, before the bar and notifications on top of them.
+        s.render = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& e) {
+            if (e.stage != RENDER_POST_WINDOWS || !e.context || !e.monitor || e.monitor != state().monitor.lock())
+                return;
+            draw(e.context->get(), e.monitor);
+        });
+    }
+
+    void glow::shutdown() {
+        auto& s = state();
+        damage();
+        s.render.reset();
+        if (s.fadeTimer) {
+            g_pEventLoopManager->removeTimer(s.fadeTimer);
+            s.fadeTimer.reset();
+        }
+        if (s.strength) {
+            s.strength->resetAllCallbacks();
+            s.strength.reset();
+        }
+        s.monitor.reset();
+    }
+
+    void glow::hold(const PHLMONITOR& monitor, Edge edge, float strength) {
+        auto& s = state();
+        if (!s.strength || !settings().deadEndGlow)
+            return;
+        aim(monitor, edge);
+        s.pulse++; // a running flash must not fade a held glow
+        s.strength->setValueAndWarp(std::clamp(strength, 0.F, 1.F));
+        damage();
+    }
+
+    void glow::release() {
+        auto& s = state();
+        if (!s.strength || s.strength->goal() == 0.F)
+            return;
+        s.pulse++;
+        fadeOut();
+    }
+
+    void glow::flash(const PHLMONITOR& monitor, Edge edge) {
+        auto& s = state();
+        if (!s.strength || !settings().deadEndGlow)
+            return;
+        aim(monitor, edge);
+
+        const auto PULSE = ++s.pulse;
+        s.strength->setConfig(animation("fadeIn"));
+        *s.strength = 1.F;
+        s.strength->setCallbackOnEnd([PULSE](auto) {
+            auto& s = state();
+            if (s.pulse != PULSE || !s.fadeTimer)
+                return;
+            s.heldPulse = PULSE;
+            s.fadeTimer->updateTimeout(FLASH_HOLD);
+        });
+    }
+
+}

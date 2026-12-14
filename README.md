@@ -14,6 +14,10 @@ below; let go and it slides on from where your fingers left it.
   and flick speed as Hyprland's `gestures:workspace_swipe_*` settings
 - keyboard and mouse moves with the same rules, sliding along their own axis
 - the plane grows on demand: one empty column or row past what is in use
+- dead ends glow: where you cannot go further, that edge of the screen lights
+  up in your border accent colour. A swipe makes it glow as hard as you pull,
+  a key press flashes it. (Moving the workspace instead would be invisible on
+  an empty one: the wallpaper never moves.)
 - a separate row for an external monitor
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses
@@ -57,6 +61,7 @@ if hl.plugin.hyprplane then
         max_rows = 4,
         max_cols = 10,
         grow_one_step = true,   -- only one empty column/row past what is in use
+        dead_end_glow = true,   -- light the edge you cannot move past
     })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "vertical" })
@@ -82,6 +87,7 @@ focused window along and may go past the one-empty-step limit.
 | `src/swipe.*` | the gesture: one instance per axis, registered in Hyprland's trackpad gesture registry |
 | `src/navigate.*` | keyboard and mouse moves |
 | `src/slide.*` | the one animation: two workspaces sliding past each other along an axis |
+| `src/glow.*` | the dead-end glow, drawn after windows and before the bar |
 | `src/workspaces.*` | the bridge between the model and Hyprland's workspaces |
 | `src/main.cpp` | plugin entry, Lua API |
 | `src/debug.*` | a synthetic touchpad for testing |
@@ -112,7 +118,6 @@ copy atomically.
 
 - Hyprland 0.57 with the Lua config. Internal APIs change between releases;
   a new Hyprland may need code changes, not just a rebuild.
-- At the edge of the plane a swipe stops dead; there is no rubber-band.
 - One swipe distance for both axes, although a touchpad is shorter than it is wide.
 
 ## License

@@ -3,12 +3,14 @@
 //
 // Lua API (available once the plugin is loaded):
 //   hl.plugin.hyprplane.setup({ row_stride = 100, external_base = 1000,
-//                               max_rows = 4, max_cols = 10, grow_one_step = true })
+//                               max_rows = 4, max_cols = 10, grow_one_step = true,
+//                               dead_end_glow = true })
 //   hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" | "vertical" })
 //   hl.plugin.hyprplane.move("left" | "right" | "up" | "down")
 //   hl.plugin.hyprplane.move_window("left" | "right" | "up" | "down")
 
 #include "debug.hpp"
+#include "glow.hpp"
 #include "navigate.hpp"
 #include "settings.hpp"
 #include "swipe.hpp"
@@ -90,6 +92,8 @@ namespace {
             return Internal::configError(L, "hyprplane.setup: \"max_cols\" must be from 1 to row_stride - 1");
         if (const auto GROW = Internal::tableOptBool(L, 1, "grow_one_step"))
             next.bounds.growOneStep = *GROW;
+        if (const auto GLOW = Internal::tableOptBool(L, 1, "dead_end_glow"))
+            next.deadEndGlow = *GLOW;
 
         hyprplane::settings() = next;
         return 0;
@@ -142,6 +146,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "move_window", luaMoveWindow);
 
     hyprplane::registerDebugCommands(g_handle);
+    hyprplane::glow::init();
 
     // A reload empties Hyprland's gesture registry before the config runs again.
     static auto PRERELOAD = Event::bus()->m_events.config.preReload.listen([] {
@@ -157,6 +162,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
+    hyprplane::glow::shutdown();
     for (const auto& r : g_registrations)
         (void)g_pTrackpadGestures->removeGesture(r.fingers, r.direction, Input::HL_MODIFIER_NONE, 1.F, false);
     g_registrations.clear();

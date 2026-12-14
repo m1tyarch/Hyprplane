@@ -1,4 +1,5 @@
 #include "swipe.hpp"
+#include "glow.hpp"
 #include "settings.hpp"
 #include "slide.hpp"
 #include "workspaces.hpp"
@@ -64,7 +65,10 @@ namespace hyprplane {
     }
 
     void CPlaneSwipeGesture::reset() {
-        m_active = false;
+        if (m_glowing)
+            glow::release();
+        m_glowing = false;
+        m_active  = false;
         m_origin.reset();
         m_monitor.reset();
         m_previousId.reset();
@@ -112,8 +116,6 @@ namespace hyprplane {
         const auto  OCCUPANCY = occupancyOf(MONITOR);
         m_previousId          = travel(*ID, m_axis, -1, OCCUPANCY, false, SETTINGS.scheme, SETTINGS.bounds);
         m_nextId              = travel(*ID, m_axis, +1, OCCUPANCY, false, SETTINGS.scheme, SETTINGS.bounds);
-        if (!m_previousId && !m_nextId)
-            return;
 
         m_active  = true;
         m_origin  = ORIGIN;
@@ -139,10 +141,6 @@ namespace hyprplane {
 
         m_delta = std::clamp(m_delta + (*PINVERT ? -STEP : STEP), -DISTANCE, DISTANCE);
 
-        // The edge of the plane: nothing to pull in from that side.
-        if ((m_delta < 0 && !m_previousId) || (m_delta > 0 && !m_nextId))
-            m_delta = 0;
-
         if (*PDIRLOCK) {
             if (m_initialDirection != 0 && m_initialDirection != (m_delta < 0 ? -1 : 1))
                 m_delta = 0;
@@ -150,12 +148,24 @@ namespace hyprplane {
                 m_initialDirection = m_delta < 0 ? -1 : 1;
         }
 
+        // The edge of the plane: nothing to pull in from that side. The
+        // workspace stays put and the edge glows as hard as the fingers pull.
+        const bool DEAD_END = (m_delta < 0 && !m_previousId) || (m_delta > 0 && !m_nextId);
+        if (DEAD_END) {
+            glow::hold(m_monitor.lock(), edgeOf(m_axis, m_delta < 0 ? -1 : +1), float(std::abs(m_delta) / (DISTANCE * 0.5)));
+            m_glowing = true;
+        } else if (m_glowing) {
+            glow::release();
+            m_glowing = false;
+        }
+        const double SHOWN = DEAD_END ? 0.0 : m_delta;
+
         m_averageSpeed = (m_averageSpeed * m_speedSamples + std::abs(m_delta - PREVIOUS)) / (m_speedSamples + 1);
         m_speedSamples++;
 
         const auto MONITOR = m_monitor.lock();
-        const auto TOWARD  = m_delta < 0 ? m_previousId : m_nextId;
-        const auto AWAY    = m_delta < 0 ? m_nextId : m_previousId;
+        const auto TOWARD  = SHOWN < 0 ? m_previousId : m_nextId;
+        const auto AWAY    = SHOWN < 0 ? m_nextId : m_previousId;
 
         // Only the neighbour on the side being pulled in stays on screen.
         if (const auto OTHER = findWorkspace(AWAY, MONITOR); OTHER && OTHER != m_origin)
@@ -164,15 +174,15 @@ namespace hyprplane {
         take(m_origin);
         // Fingers moved by m_delta out of DISTANCE: the origin moves by that
         // share of a screen away from the neighbour coming in.
-        const auto ORIGIN_OFFSET = sideOf(MONITOR, m_axis, +1) * (-m_delta / DISTANCE);
+        const auto ORIGIN_OFFSET = sideOf(MONITOR, m_axis, +1) * (-SHOWN / DISTANCE);
         m_origin->m_renderOffset->setValueAndWarp(ORIGIN_OFFSET);
         m_origin->updateWindowDecos();
 
-        if (m_delta != 0) {
+        if (SHOWN != 0) {
             if (const auto NEIGHBOR = findWorkspace(TOWARD, MONITOR); NEIGHBOR && NEIGHBOR != m_origin) {
                 take(NEIGHBOR);
                 NEIGHBOR->m_alpha->setValueAndWarp(1.F);
-                NEIGHBOR->m_renderOffset->setValueAndWarp(ORIGIN_OFFSET + sideOf(MONITOR, m_axis, m_delta < 0 ? -1 : +1));
+                NEIGHBOR->m_renderOffset->setValueAndWarp(ORIGIN_OFFSET + sideOf(MONITOR, m_axis, SHOWN < 0 ? -1 : +1));
                 NEIGHBOR->updateWindowDecos();
             }
         }

@@ -8,6 +8,7 @@ namespace hyprplane {
     struct SSettings {
         Scheme scheme;
         Bounds bounds;
+        bool   deadEndGlow = true; // light the edge you cannot move past
     };
 
     SSettings& settings();

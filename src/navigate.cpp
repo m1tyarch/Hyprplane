@@ -1,4 +1,5 @@
 #include "navigate.hpp"
+#include "glow.hpp"
 #include "settings.hpp"
 #include "slide.hpp"
 #include "workspaces.hpp"
@@ -44,8 +45,10 @@ namespace hyprplane {
 
         const auto& SETTINGS = settings();
         const auto  TARGET   = travel(*ID, AXIS, STEP, occupancyOf(MONITOR), carryWindow, SETTINGS.scheme, SETTINGS.bounds);
-        if (!TARGET)
+        if (!TARGET) {
+            glow::flash(MONITOR, edgeOf(AXIS, STEP));
             return;
+        }
 
         const auto NAME = std::to_string(*TARGET);
         if (carryWindow && Desktop::focusState()->window())
