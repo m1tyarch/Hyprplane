@@ -35,7 +35,7 @@ namespace hyprplane {
         // user's fades are. Speeds are in tenths of a second, as in Hyprland.
         constexpr const char* CURVE      = "hyprplaneGlow";
         constexpr float       RISE_SPEED = 2.5F; // 250 ms in
-        constexpr float       FADE_SPEED = 6.0F; // 600 ms out
+        constexpr float       FADE_SPEED = 3.0F; // 300 ms out
 
         // A wheel step has no key to hold: its pulse rests at full strength
         // this long before it fades.
