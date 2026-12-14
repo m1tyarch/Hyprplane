@@ -1,0 +1,52 @@
+#pragma once
+
+// The plane model: how numbered workspace IDs map onto a grid of rows and
+// columns, and which workspace lies next to another. Pure logic with no
+// Hyprland dependency, so it can be tested on its own.
+
+#include <cstdint>
+#include <optional>
+
+namespace hyprplane {
+
+    using WorkspaceNumber = int64_t;
+
+    struct Cell {
+        int  row = 0;
+        int  col = 0;
+        bool operator==(const Cell&) const = default;
+    };
+
+    // How IDs are laid out. The defaults reproduce the original Lua layout:
+    //   row 0 (external monitor): 1001, 1002, ...
+    //   row 1:                     1, 2, ...
+    //   row 2:                   101, 102, ...
+    //   row N (N >= 2):          (N - 1) * rowStride + col
+    struct Scheme {
+        int rowStride    = 100;
+        int externalBase = 1000;
+    };
+
+    struct Bounds {
+        int maxRows = 4;
+        int maxCols = 10;
+    };
+
+    enum class Axis {
+        Horizontal,
+        Vertical,
+    };
+
+    // Where a workspace sits on the plane, or nothing if the ID is not a grid
+    // cell (non-positive, or a column-0 ID such as 100 or 200).
+    std::optional<Cell>            cellOf(WorkspaceNumber id, const Scheme& scheme = {});
+
+    // The workspace ID at a cell. The cell is assumed to be valid.
+    WorkspaceNumber                idOf(Cell cell, const Scheme& scheme = {});
+
+    // The workspace one step away along an axis (step is -1 or +1), or nothing
+    // at the edge of the plane. Row 0 belongs to another monitor, so vertical
+    // moves never enter or leave it.
+    std::optional<WorkspaceNumber> neighbor(WorkspaceNumber id, Axis axis, int step, const Scheme& scheme = {}, const Bounds& bounds = {});
+
+}
