@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace hyprplane {
 
@@ -28,8 +29,18 @@ namespace hyprplane {
     };
 
     struct Bounds {
-        int maxRows = 4;
-        int maxCols = 10;
+        int  maxRows = 4;
+        int  maxCols = 10;
+
+        // Let the plane extend only one empty column (row) past what is in
+        // use, so you cannot wander off into a long run of empty workspaces.
+        bool growOneStep = true;
+    };
+
+    // The workspaces that exist on one monitor right now.
+    struct Occupancy {
+        std::vector<WorkspaceNumber> existing;
+        bool                         originHasWindows = false;
     };
 
     enum class Axis {
@@ -48,5 +59,11 @@ namespace hyprplane {
     // at the edge of the plane. Row 0 belongs to another monitor, so vertical
     // moves never enter or leave it.
     std::optional<WorkspaceNumber> neighbor(WorkspaceNumber id, Axis axis, int step, const Scheme& scheme = {}, const Bounds& bounds = {});
+
+    // Where a move from a workspace may go: neighbor(), further limited by
+    // Bounds::growOneStep. A window being carried along may go anywhere within
+    // the bounds.
+    std::optional<WorkspaceNumber> travel(WorkspaceNumber from, Axis axis, int step, const Occupancy& occupancy, bool carryingWindow, const Scheme& scheme = {},
+                                          const Bounds& bounds = {});
 
 }

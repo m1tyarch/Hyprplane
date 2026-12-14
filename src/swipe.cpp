@@ -32,6 +32,19 @@ namespace hyprplane {
             return target.valid() ? State::Workspace::state()->find(target) : nullptr;
         }
 
+        Occupancy occupancyOf(const PHLMONITOR& monitor) {
+            Occupancy occupancy;
+            for (const auto& ws : State::Workspace::state()->workspaces()) {
+                if (ws->m_monitor != monitor || ws->type() == Workspace::eWorkspaceType::SPECIAL)
+                    continue;
+                if (const auto ID = ws->numberedID())
+                    occupancy.existing.push_back(*ID);
+            }
+            if (const auto ACTIVE = monitor->m_activeWorkspace)
+                occupancy.originHasWindows = ACTIVE->getWindowCount() > 0;
+            return occupancy;
+        }
+
     }
 
     CPlaneSwipeGesture::CPlaneSwipeGesture(Axis axis) : m_axis(axis) {}
@@ -133,9 +146,10 @@ namespace hyprplane {
         if (!ID)
             return; // special or named workspaces are not on the plane
 
-        const auto& SETTINGS = settings();
-        m_previousId         = neighbor(*ID, m_axis, -1, SETTINGS.scheme, SETTINGS.bounds);
-        m_nextId             = neighbor(*ID, m_axis, +1, SETTINGS.scheme, SETTINGS.bounds);
+        const auto& SETTINGS  = settings();
+        const auto  OCCUPANCY = occupancyOf(MONITOR);
+        m_previousId          = travel(*ID, m_axis, -1, OCCUPANCY, false, SETTINGS.scheme, SETTINGS.bounds);
+        m_nextId              = travel(*ID, m_axis, +1, OCCUPANCY, false, SETTINGS.scheme, SETTINGS.bounds);
         if (!m_previousId && !m_nextId)
             return;
 
