@@ -58,7 +58,7 @@ into the exact Hyprland build it was compiled against.
 
 ```lua
 -- optional: a spring for swipes (see swipe_curve below)
-hl.curve("wsSwipe", { type = "spring", stiffness = 220, damping = 25, mass = 1 })
+hl.curve("wsSwipe", { type = "spring", stiffness = 120, damping = 19, mass = 1 })
 
 hl.plugin.load(os.getenv("HOME") .. "/.local/lib/hyprplane/libhyprplane.so")
 

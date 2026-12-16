@@ -44,7 +44,7 @@ namespace hyprplane {
     double rubberBand(double pull, double span) {
         // The curve iOS uses for scroll views: 1 - 1/(x*c/limit + 1).
         constexpr double RESISTANCE = 0.55;
-        const double     LIMIT      = span * 0.12;
+        const double     LIMIT      = span * 0.25;
         if (LIMIT <= 0)
             return 0;
         const double GIVE = (1.0 - 1.0 / (std::abs(pull) * RESISTANCE / LIMIT + 1.0)) * LIMIT;

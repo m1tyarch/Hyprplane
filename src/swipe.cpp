@@ -139,7 +139,12 @@ namespace hyprplane {
         const double STEP     = distance(e);
         const double PREVIOUS = m_delta;
 
-        m_delta = std::clamp(m_delta + (*PINVERT ? -STEP : STEP), -DISTANCE, DISTANCE);
+        // Toward a neighbour the fingers can pull it fully in, no further.
+        // Toward a dead end they may keep pulling: the rubber band slows the
+        // workspace down instead of a hard stop.
+        const double LEFT_LIMIT  = m_previousId ? DISTANCE : DISTANCE * 4;
+        const double RIGHT_LIMIT = m_nextId ? DISTANCE : DISTANCE * 4;
+        m_delta                  = std::clamp(m_delta + (*PINVERT ? -STEP : STEP), -LEFT_LIMIT, RIGHT_LIMIT);
 
         if (*PDIRLOCK) {
             if (m_initialDirection != 0 && m_initialDirection != (m_delta < 0 ? -1 : 1))

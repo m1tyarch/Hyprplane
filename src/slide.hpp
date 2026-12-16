@@ -30,7 +30,7 @@ namespace hyprplane {
 
     // How far a workspace gives when pulled against the edge of the plane by
     // `pull` (finger travel, same units as `span`): it follows at first, then
-    // resists harder the further it is pulled, never passing about a tenth of
+    // resists harder the further it is pulled, never passing a quarter of
     // `span`. Like a scroll view's rubber band.
     double rubberBand(double pull, double span);
 
