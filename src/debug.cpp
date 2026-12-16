@@ -9,6 +9,7 @@
 //   hyprctl hyprplane-swipe end
 //   hyprctl hyprplane-swipe key left           (a key press whose bind moves left)
 //   hyprctl hyprplane-swipe keyup              (its release)
+//   hyprctl hyprplane-swipe curve              (curves of the workspaces' slides)
 
 #include "debug.hpp"
 #include "navigate.hpp"
@@ -17,6 +18,7 @@
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/managers/input/trackpad/TrackpadGestures.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
+#include <hyprland/src/state/WorkspaceState.hpp>
 
 #include <cstdlib>
 #include <sstream>
@@ -76,7 +78,16 @@ namespace {
             return "ok";
         }
 
-        return "usage: hyprplane-swipe begin <fingers> | move <dx> <dy> [steps] | end | key <direction> | keyup";
+        if (words.size() >= 2 && words[1] == "curve") {
+            std::string out;
+            for (const auto& workspace : State::Workspace::state()->workspaces()) {
+                if (const auto WORKSPACE = workspace.lock())
+                    out += std::to_string(WORKSPACE->numberedID().value_or(-1)) + " " + WORKSPACE->m_renderOffset->getBezierName() + " x=" + std::to_string(WORKSPACE->m_renderOffset->value().x) + (WORKSPACE->m_renderOffset->isBeingAnimated() ? " animating" : "") + "\n";
+            }
+            return out;
+        }
+
+        return "usage: hyprplane-swipe begin <fingers> | move <dx> <dy> [steps] | end | key <direction> | keyup | curve";
     }
 
 }

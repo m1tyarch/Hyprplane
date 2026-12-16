@@ -16,8 +16,9 @@ below; let go and it slides on from where your fingers left it.
 - the plane grows on demand: one empty column or row past what is in use
 - dead ends give like rubber: a swipe past the edge of the plane moves the
   workspace a little, harder the further you pull, and it springs back on
-  release; a key or wheel step gives a short push and bounce. With a spring
-  curve on Hyprland's `workspaces` animation the bounce wobbles slightly.
+  release
+- swipes can settle on their own curve (`swipe_curve`, e.g. a spring), so they
+  feel physical while keys and wheel keep Hyprland's workspace animation
 - dead ends can also glow (`dead_end_glow`): that edge of the screen lights up
   in your border accent colour, as hard as you pull, while a key is held, or
   as a short pulse for a wheel step. The glow shows on an empty workspace,
@@ -56,6 +57,9 @@ into the exact Hyprland build it was compiled against.
 ## Configure
 
 ```lua
+-- optional: a spring for swipes (see swipe_curve below)
+hl.curve("wsSwipe", { type = "spring", stiffness = 220, damping = 25, mass = 1 })
+
 hl.plugin.load(os.getenv("HOME") .. "/.local/lib/hyprplane/libhyprplane.so")
 
 if hl.plugin.hyprplane then
@@ -66,6 +70,7 @@ if hl.plugin.hyprplane then
         max_cols = 10,
         grow_one_step = true,   -- only one empty column/row past what is in use
         dead_end_glow = true,   -- light the edge you cannot move past
+        swipe_curve = "wsSwipe", -- hl.curve a swipe settles with (default: Hyprland's)
     })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "vertical" })

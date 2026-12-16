@@ -218,8 +218,8 @@ namespace hyprplane {
         if (!COMMIT) {
             // Spring back: the origin returns to rest, the neighbour slides out.
             if (neighbor && neighbor != ORIGIN)
-                *neighbor->m_renderOffset = SIDE;
-            *ORIGIN->m_renderOffset = Vector2D{};
+                slideTo(neighbor, SIDE, true);
+            slideTo(ORIGIN, Vector2D{}, true);
             g_pHyprRenderer->damageMonitor(MONITOR);
             letGoAll();
             reset();
@@ -244,7 +244,7 @@ namespace hyprplane {
         }
 
         // Continue from where the fingers left both workspaces.
-        settle(ORIGIN, ORIGIN_OFFSET, neighbor, NEIGHBOR_OFFSET, SIDE);
+        settle(ORIGIN, ORIGIN_OFFSET, neighbor, NEIGHBOR_OFFSET, SIDE, true);
         g_pInputManager->unconstrainMouse();
 
         letGoAll();

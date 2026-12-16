@@ -4,7 +4,7 @@
 // Lua API (available once the plugin is loaded):
 //   hl.plugin.hyprplane.setup({ row_stride = 100, external_base = 1000,
 //                               max_rows = 4, max_cols = 10, grow_one_step = true,
-//                               dead_end_glow = true })
+//                               dead_end_glow = true, swipe_curve = "name" })
 //   hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" | "vertical" })
 //   hl.plugin.hyprplane.move("left" | "right" | "up" | "down")
 //   hl.plugin.hyprplane.move_window("left" | "right" | "up" | "down")
@@ -95,6 +95,8 @@ namespace {
             next.bounds.growOneStep = *GROW;
         if (const auto GLOW = Internal::tableOptBool(L, 1, "dead_end_glow"))
             next.deadEndGlow = *GLOW;
+        if (const auto CURVE = Internal::tableOptStr(L, 1, "swipe_curve"))
+            next.swipeCurve = *CURVE;
 
         hyprplane::settings() = next;
         return 0;

@@ -17,9 +17,16 @@ namespace hyprplane {
 
     // Animates the change that just happened from `from` to `to`: each starts
     // where it is drawn now and slides until `to` is at rest and `from` has
-    // left through the opposite side. `from` may already be gone.
+    // left through the opposite side. `from` may already be gone. `swipe`
+    // picks the swipe_curve setting over Hyprland's workspace curve.
     void settle(const PHLWORKSPACE& from, Hyprutils::Math::Vector2D fromOffset, const PHLWORKSPACE& to, Hyprutils::Math::Vector2D toOffset,
-                Hyprutils::Math::Vector2D side);
+                Hyprutils::Math::Vector2D side, bool swipe = false);
+
+    // Slides `workspace` from where it is drawn to `offset`, on the
+    // swipe_curve setting if `swipe` and it names a curve (a spring or bezier
+    // from hl.curve), else on Hyprland's workspace curve. Hyprland's curve
+    // comes back when the slide ends.
+    void slideTo(const PHLWORKSPACE& workspace, Hyprutils::Math::Vector2D offset, bool swipe);
 
     // How far a workspace gives when pulled against the edge of the plane by
     // `pull` (finger travel, same units as `span`): it follows at first, then
@@ -27,11 +34,8 @@ namespace hyprplane {
     // `span`. Like a scroll view's rubber band.
     double rubberBand(double pull, double span);
 
-    // A short push of the current workspace against the edge of the plane,
-    // by `offset`, after which it springs back to rest.
-    void nudge(const PHLWORKSPACE& workspace, Hyprutils::Math::Vector2D offset);
-
-    // Drops the pending return of a nudge, before the plugin is unloaded.
+    // Hands every workspace still on the swipe curve back to Hyprland's,
+    // before the plugin is unloaded.
     void shutdown();
 
 }

@@ -22,10 +22,12 @@ hl.curve("easeOutExpo", { type = "bezier", points = { {0.16, 1}, {0.3, 1} } })
 hl.animation({ leaf = "fadeIn",  enabled = true, speed = 1.5, bezier = "easeOutExpo" })
 hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.2, bezier = "easeOutExpo" })
 
+hl.curve("wsSwipe", { type = "spring", stiffness = 220, damping = 25, mass = 1 })
+
 hl.plugin.load(os.getenv("HYPRPLANE_SO"))
 
 if hl.plugin.hyprplane then
-    hl.plugin.hyprplane.setup({ max_rows = 4, max_cols = 10 })
+    hl.plugin.hyprplane.setup({ max_rows = 4, max_cols = 10, swipe_curve = "wsSwipe" })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "vertical" })
     for _, dir in ipairs({ "left", "right", "up", "down" }) do
