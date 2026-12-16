@@ -107,14 +107,22 @@ namespace hyprplane {
     void slideTo(const PHLWORKSPACE& workspace, Vector2D offset, bool swipe) {
         if (!workspace)
             return;
-        const auto CONFIG = swipe ? swipeConfig() : nullptr;
-        if (!CONFIG) {
+        // Hyprland's own workspace change may already be animating toward
+        // the same goal, and hyprutils ignores a goal it already has: start a
+        // fresh slide from where the workspace is drawn now.
+        // Keys and wheel keep riding Hyprland's animation as they always have.
+        if (!swipe) {
             *workspace->m_renderOffset = offset;
             return;
         }
-
-        workspace->m_renderOffset->setConfig(CONFIG);
+        const auto FROM   = workspace->m_renderOffset->value();
+        const auto CONFIG = swipeConfig();
+        if (CONFIG)
+            workspace->m_renderOffset->setConfig(CONFIG);
+        workspace->m_renderOffset->setValueAndWarp(FROM);
         *workspace->m_renderOffset = offset;
+        if (!CONFIG)
+            return;
         // Registered after the slide starts: hyprutils runs an end callback
         // at once if nothing is animating.
         workspace->m_renderOffset->setCallbackOnEnd([ref = PHLWORKSPACEREF{workspace}](auto) {
