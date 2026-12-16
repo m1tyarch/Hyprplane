@@ -14,11 +14,14 @@ below; let go and it slides on from where your fingers left it.
   and flick speed as Hyprland's `gestures:workspace_swipe_*` settings
 - keyboard and mouse moves with the same rules, sliding along their own axis
 - the plane grows on demand: one empty column or row past what is in use
-- dead ends glow: where you cannot go further, that edge of the screen lights
-  up in your border accent colour. A swipe makes it glow as hard as you pull;
-  a key keeps it lit while held; a wheel step gives a short pulse. It eases in
-  and fades out softly on its own curve. (Moving the workspace instead would be invisible on
-  an empty one: the wallpaper never moves.)
+- dead ends give like rubber: a swipe past the edge of the plane moves the
+  workspace a little, harder the further you pull, and it springs back on
+  release; a key or wheel step gives a short push and bounce. With a spring
+  curve on Hyprland's `workspaces` animation the bounce wobbles slightly.
+- dead ends can also glow (`dead_end_glow`): that edge of the screen lights up
+  in your border accent colour, as hard as you pull, while a key is held, or
+  as a short pulse for a wheel step. The glow shows on an empty workspace,
+  where the rubber band does not: the wallpaper never moves.
 - a separate row for an external monitor
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses

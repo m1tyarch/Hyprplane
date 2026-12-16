@@ -21,4 +21,17 @@ namespace hyprplane {
     void settle(const PHLWORKSPACE& from, Hyprutils::Math::Vector2D fromOffset, const PHLWORKSPACE& to, Hyprutils::Math::Vector2D toOffset,
                 Hyprutils::Math::Vector2D side);
 
+    // How far a workspace gives when pulled against the edge of the plane by
+    // `pull` (finger travel, same units as `span`): it follows at first, then
+    // resists harder the further it is pulled, never passing about a tenth of
+    // `span`. Like a scroll view's rubber band.
+    double rubberBand(double pull, double span);
+
+    // A short push of the current workspace against the edge of the plane,
+    // by `offset`, after which it springs back to rest.
+    void nudge(const PHLWORKSPACE& workspace, Hyprutils::Math::Vector2D offset);
+
+    // Drops the pending return of a nudge, before the plugin is unloaded.
+    void shutdown();
+
 }

@@ -13,6 +13,7 @@
 #include "glow.hpp"
 #include "navigate.hpp"
 #include "settings.hpp"
+#include "slide.hpp"
 #include "swipe.hpp"
 
 #include <hyprland/src/Compositor.hpp>
@@ -163,6 +164,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
 APICALL EXPORT void PLUGIN_EXIT() {
     hyprplane::glow::shutdown();
+    hyprplane::shutdown();
     for (const auto& r : g_registrations)
         (void)g_pTrackpadGestures->removeGesture(r.fingers, r.direction, Input::HL_MODIFIER_NONE, 1.F, false);
     g_registrations.clear();

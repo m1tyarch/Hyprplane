@@ -149,7 +149,8 @@ namespace hyprplane {
         }
 
         // The edge of the plane: nothing to pull in from that side. The
-        // workspace stays put and the edge glows as hard as the fingers pull.
+        // workspace gives a little, like rubber, and springs back on release;
+        // the edge glows (if enabled) as hard as the fingers pull.
         const bool DEAD_END = (m_delta < 0 && !m_previousId) || (m_delta > 0 && !m_nextId);
         if (DEAD_END) {
             glow::hold(m_monitor.lock(), edgeOf(m_axis, m_delta < 0 ? -1 : +1), float(std::abs(m_delta) / (DISTANCE * 0.5)));
@@ -158,7 +159,7 @@ namespace hyprplane {
             glow::release();
             m_glowing = false;
         }
-        const double SHOWN = DEAD_END ? 0.0 : m_delta;
+        const double SHOWN = DEAD_END ? rubberBand(m_delta, DISTANCE) : m_delta;
 
         m_averageSpeed = (m_averageSpeed * m_speedSamples + std::abs(m_delta - PREVIOUS)) / (m_speedSamples + 1);
         m_speedSamples++;
@@ -178,7 +179,7 @@ namespace hyprplane {
         m_origin->m_renderOffset->setValueAndWarp(ORIGIN_OFFSET);
         m_origin->updateWindowDecos();
 
-        if (SHOWN != 0) {
+        if (SHOWN != 0 && !DEAD_END) {
             if (const auto NEIGHBOR = findWorkspace(TOWARD, MONITOR); NEIGHBOR && NEIGHBOR != m_origin) {
                 take(NEIGHBOR);
                 NEIGHBOR->m_alpha->setValueAndWarp(1.F);

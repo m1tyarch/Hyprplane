@@ -47,6 +47,8 @@ namespace hyprplane {
         const auto  TARGET   = travel(*ID, AXIS, STEP, occupancyOf(MONITOR), carryWindow, SETTINGS.scheme, SETTINGS.bounds);
         if (!TARGET) {
             glow::press(MONITOR, edgeOf(AXIS, STEP));
+            // Push a little toward the wall and bounce back, as a swipe would.
+            nudge(ORIGIN, sideOf(MONITOR, AXIS, STEP) * -0.04);
             return;
         }
 
