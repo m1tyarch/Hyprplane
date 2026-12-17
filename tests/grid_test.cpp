@@ -1,3 +1,4 @@
+#include <algorithm>
 // Tests for the plane model. No framework: each check prints its failure and
 // the process exits non-zero if any failed.
 
@@ -80,40 +81,44 @@ static void testCustomScheme() {
 }
 
 
-// The rules of the original Lua grid_navigate: the plane grows by at most one
-// empty column (row) beyond what is in use, and only from a workspace that has
-// windows; column 2 and row 2 are always reachable. Carrying a window ignores
-// the growth limit but not the bounds.
+// Growth rules: from a workspace with windows the plane may open one empty
+// step in any direction; from an empty workspace only a workspace with
+// windows can be reached, so you never wander from one empty workspace to
+// another. Carrying a window ignores this but not the bounds.
 static void testGrowth() {
-    const auto go = [](WorkspaceNumber from, Axis axis, int dir, std::vector<WorkspaceNumber> existing, bool hasWindows, bool carrying = false) {
-        return travel(from, axis, dir, Occupancy{.existing = std::move(existing), .originHasWindows = hasWindows}, carrying);
+    // `occupied`: the workspaces that have windows.
+    const auto go = [](WorkspaceNumber from, Axis axis, int dir, std::vector<WorkspaceNumber> occupied, bool carrying = false) {
+        const bool HAS_WINDOWS = std::ranges::find(occupied, from) != occupied.end();
+        return travel(from, axis, dir, Occupancy{.occupied = std::move(occupied), .originHasWindows = HAS_WINDOWS}, carrying);
     };
 
-    // Horizontal.
-    CHECK(go(1, Axis::Horizontal, +1, {1}, false) == 2);          // column 2 is always open
-    CHECK(go(2, Axis::Horizontal, +1, {1, 2}, true) == 3);        // one step past a busy workspace
-    CHECK(go(2, Axis::Horizontal, +1, {1, 2}, false) == std::nullopt); // but not from an empty one
-    CHECK(go(3, Axis::Horizontal, +1, {1, 2, 3}, false) == std::nullopt);
-    CHECK(go(2, Axis::Horizontal, +1, {1, 2, 5}, false) == 3);    // a busy column further right keeps the gap open
-    CHECK(go(2, Axis::Horizontal, +1, {1, 2, 105}, false) == std::nullopt); // other rows do not count
-    CHECK(go(2, Axis::Horizontal, +1, {1, 2}, false, true) == 3); // carrying a window
-    CHECK(go(10, Axis::Horizontal, +1, {10}, true, true) == std::nullopt);
-    CHECK(go(3, Axis::Horizontal, -1, {3}, false) == 2);          // going back is always allowed
+    // From a workspace with windows: one empty step anywhere.
+    CHECK(go(1, Axis::Horizontal, +1, {1}) == 2);
+    CHECK(go(2, Axis::Horizontal, -1, {2}) == 1);
+    CHECK(go(2, Axis::Vertical, +1, {2}) == 102);
+    CHECK(go(102, Axis::Vertical, -1, {102}) == 2);
 
-    // Vertical.
-    CHECK(go(2, Axis::Vertical, +1, {2}, false) == 102);          // row 2 is always open
-    CHECK(go(102, Axis::Vertical, +1, {2, 102}, false) == std::nullopt);
-    CHECK(go(102, Axis::Vertical, +1, {2, 102}, true) == 202);
-    CHECK(go(102, Axis::Vertical, +1, {2, 102, 305}, false) == 202); // any busy row below keeps the gap open
-    CHECK(go(102, Axis::Vertical, +1, {2, 102}, false, true) == 202);
-    CHECK(go(302, Axis::Vertical, +1, {302}, true, true) == std::nullopt);
-    CHECK(go(202, Axis::Vertical, -1, {202}, false) == 102);
-    CHECK(go(1002, Axis::Vertical, +1, {1002}, true, true) == std::nullopt);
+    // From an empty workspace: only to one with windows.
+    CHECK(go(2, Axis::Horizontal, +1, {1}) == std::nullopt);
+    CHECK(go(2, Axis::Horizontal, -1, {1}) == 1);
+    CHECK(go(2, Axis::Horizontal, +1, {1, 3}) == 3);
+    CHECK(go(102, Axis::Horizontal, -1, {2}) == std::nullopt); // the corner case: down to empty, then left
+    CHECK(go(102, Axis::Vertical, -1, {2}) == 2);
+    CHECK(go(102, Axis::Vertical, +1, {2}) == std::nullopt);
+    CHECK(go(102, Axis::Vertical, +1, {2, 202}) == 202);
+    CHECK(go(1, Axis::Horizontal, +1, {}) == std::nullopt);    // an empty plane goes nowhere
+
+    // Carrying a window: anywhere within the bounds.
+    CHECK(go(2, Axis::Horizontal, +1, {}, true) == 3);
+    CHECK(go(102, Axis::Horizontal, -1, {}, true) == 101);
+    CHECK(go(10, Axis::Horizontal, +1, {10}, true) == std::nullopt);
+    CHECK(go(302, Axis::Vertical, +1, {302}, true) == std::nullopt);
+    CHECK(go(1002, Axis::Vertical, +1, {1002}, true) == std::nullopt);
 
     // Growth can be switched off: then only the bounds apply.
     const Bounds open{.maxRows = 4, .maxCols = 10, .growOneStep = false};
-    CHECK(travel(3, Axis::Horizontal, +1, Occupancy{.existing = {3}}, false, {}, open) == 4);
-    CHECK(travel(102, Axis::Vertical, +1, Occupancy{.existing = {102}}, false, {}, open) == 202);
+    CHECK(travel(3, Axis::Horizontal, +1, Occupancy{}, false, {}, open) == 4);
+    CHECK(travel(102, Axis::Vertical, +1, Occupancy{}, false, {}, open) == 202);
 }
 
 int main() {

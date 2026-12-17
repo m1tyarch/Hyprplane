@@ -51,33 +51,17 @@ namespace hyprplane {
     std::optional<WorkspaceNumber> travel(WorkspaceNumber from, Axis axis, int step, const Occupancy& occupancy, bool carryingWindow, const Scheme& scheme,
                                           const Bounds& bounds) {
         const auto target = neighbor(from, axis, step, scheme, bounds);
-        if (!target || step < 0 || carryingWindow || !bounds.growOneStep)
+        if (!target || carryingWindow || !bounds.growOneStep)
             return target;
 
-        // A workspace with windows may always open one empty step beyond it.
+        // A workspace with windows may open one empty step beyond it.
         if (occupancy.originHasWindows)
             return target;
 
-        // From an empty workspace, only toward something in use further on:
-        // later columns of this row, or later rows of the monitor. The second
-        // column (row) is always open, so an empty plane is never a dead end.
-        const auto origin   = cellOf(from, scheme);
-        const int  current  = axis == Axis::Horizontal ? origin->col : origin->row;
-        int        furthest = 2;
-        for (const auto id : occupancy.existing) {
-            const auto cell = cellOf(id, scheme);
-            if (!cell)
-                continue;
-            if (axis == Axis::Horizontal && cell->row == origin->row)
-                furthest = std::max(furthest, cell->col);
-            else if (axis == Axis::Vertical)
-                furthest = std::max(furthest, cell->row);
-        }
-
-        if (current >= furthest)
-            return std::nullopt;
-
-        return target;
+        // From an empty workspace, only to one with windows.
+        if (std::ranges::find(occupancy.occupied, *target) != occupancy.occupied.end())
+            return target;
+        return std::nullopt;
     }
 
 }

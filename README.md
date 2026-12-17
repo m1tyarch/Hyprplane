@@ -13,7 +13,8 @@ below; let go and it slides on from where your fingers left it.
 - 1:1 swipes horizontally and vertically, with the same distance, cancel ratio
   and flick speed as Hyprland's `gestures:workspace_swipe_*` settings
 - keyboard and mouse moves with the same rules, sliding along their own axis
-- the plane grows on demand: one empty column or row past what is in use
+- the plane grows on demand: an empty workspace opens only next to one with
+  windows, and from an empty workspace you can only reach one with windows
 - dead ends give like rubber: a swipe past the edge of the plane moves the
   workspace a little, harder the further you pull, and it springs back on
   release
@@ -68,7 +69,7 @@ if hl.plugin.hyprplane then
         external_base = 1000,   -- row 0 is external_base + 1, + 2, ...
         max_rows = 4,
         max_cols = 10,
-        grow_one_step = true,   -- only one empty column/row past what is in use
+        grow_one_step = true,   -- no moving from one empty workspace to another
         dead_end_glow = true,   -- light the edge you cannot move past
         swipe_curve = "wsSwipe", -- hl.curve a swipe settles with (default: Hyprland's)
     })

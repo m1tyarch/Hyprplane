@@ -32,14 +32,15 @@ namespace hyprplane {
         int  maxRows = 4;
         int  maxCols = 10;
 
-        // Let the plane extend only one empty column (row) past what is in
-        // use, so you cannot wander off into a long run of empty workspaces.
+        // Open an empty workspace only next to one with windows; from an
+        // empty workspace, only workspaces with windows can be reached. So
+        // you never wander from one empty workspace to another.
         bool growOneStep = true;
     };
 
-    // The workspaces that exist on one monitor right now.
+    // The workspaces with windows on one monitor right now.
     struct Occupancy {
-        std::vector<WorkspaceNumber> existing;
+        std::vector<WorkspaceNumber> occupied;
         bool                         originHasWindows = false;
     };
 

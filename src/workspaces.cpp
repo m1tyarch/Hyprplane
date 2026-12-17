@@ -26,8 +26,8 @@ namespace hyprplane {
         for (const auto& ws : State::Workspace::state()->workspaces()) {
             if (ws->m_monitor != monitor || ws->type() == Workspace::eWorkspaceType::SPECIAL)
                 continue;
-            if (const auto ID = ws->numberedID())
-                occupancy.existing.push_back(*ID);
+            if (const auto ID = ws->numberedID(); ID && ws->getWindowCount() > 0)
+                occupancy.occupied.push_back(*ID);
         }
         if (const auto ACTIVE = monitor->m_activeWorkspace)
             occupancy.originHasWindows = ACTIVE->getWindowCount() > 0;
