@@ -1,4 +1,4 @@
-# hyprplane
+# Hyprplane
 
 Numbered Hyprland workspaces as one plane of rows and columns, with touchpad
 swipes that follow your fingers along both axes.
