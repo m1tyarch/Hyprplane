@@ -50,6 +50,11 @@ below; let go and it slides on from where your fingers left it.
   one there, the tiles gliding to their new places. Delete takes the selected
   workspace away: its tile sinks and fades, its windows are asked to close,
   and the rest of its row closes up (unless a window stays, asking to save)
+- a peek at a status bar that keeps out of sight
+  (`gesture({ fingers = 4, axis = "peek" })`): fingers swiping down draw it
+  down with them for as long as they stay on the touchpad. The bar is told
+  over `$XDG_RUNTIME_DIR/top-bar-vol.fifo`: `peek <0..1>` while pulling,
+  `peek end` on letting go; any bar reading those lines can take part
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses
 

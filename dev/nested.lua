@@ -35,6 +35,7 @@ if hl.plugin.hyprplane then
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "vertical" })
     hl.plugin.hyprplane.gesture({ fingers = 4, axis = "pinch" })
+    hl.plugin.hyprplane.gesture({ fingers = 4, axis = "peek" })
     for _, dir in ipairs({ "left", "right", "up", "down" }) do
         hl.bind("SUPER + " .. dir, function() hl.plugin.hyprplane.move(dir) end)
     end
