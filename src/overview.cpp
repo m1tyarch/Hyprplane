@@ -616,6 +616,9 @@ namespace hyprplane {
                 fill.color = CHyprColor{1, 1, 1, float(TILE_FILL * ZOOM)};
                 fill.round = ROUND;
                 fill.blur  = true;
+                // The frost comes up with the zoom: at the start the tile is
+                // the screen, and full blur there at once would be a jump.
+                fill.blurA = float(ZOOM);
                 ctx.m_pass.add(makeUnique<CRectPassElement>(fill));
 
                 // While zooming, the workspace zoomed from or into is itself,
