@@ -11,6 +11,7 @@
 
 #include "debug.hpp"
 #include "glow.hpp"
+#include "hint.hpp"
 #include "navigate.hpp"
 #include "settings.hpp"
 #include "slide.hpp"
@@ -95,6 +96,8 @@ namespace {
             next.bounds.growOneStep = *GROW;
         if (const auto GLOW = Internal::tableOptBool(L, 1, "dead_end_glow"))
             next.deadEndGlow = *GLOW;
+        if (const auto HINT = Internal::tableOptBool(L, 1, "cross_hint"))
+            next.crossHint = *HINT;
         if (const auto CURVE = Internal::tableOptStr(L, 1, "swipe_curve"))
             next.swipeCurve = *CURVE;
 
@@ -150,6 +153,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     hyprplane::registerDebugCommands(g_handle);
     hyprplane::glow::init();
+    hyprplane::hint::init();
 
     // A reload empties Hyprland's gesture registry before the config runs again.
     static auto PRERELOAD = Event::bus()->m_events.config.preReload.listen([] {
@@ -166,6 +170,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
 APICALL EXPORT void PLUGIN_EXIT() {
     hyprplane::glow::shutdown();
+    hyprplane::hint::shutdown();
     hyprplane::shutdown();
     for (const auto& r : g_registrations)
         (void)g_pTrackpadGestures->removeGesture(r.fingers, r.direction, Input::HL_MODIFIER_NONE, 1.F, false);

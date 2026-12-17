@@ -27,7 +27,9 @@ below; let go and it slides on from where your fingers left it.
 - a separate row for an external monitor
 - a swipe off the edge of the plane toward another monitor (one whose edge
   touches this one's) moves focus there, as hard a swipe as a workspace move
-  takes; the workspace springs back like at any dead end
+  takes; the workspace springs back like at any dead end. While you pull, an
+  arrow in the gap points to that monitor and turns into a check mark once
+  letting go would cross (`cross_hint`)
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses
 
@@ -74,6 +76,7 @@ if hl.plugin.hyprplane then
         max_cols = 10,
         grow_one_step = true,   -- no moving from one empty workspace to another
         dead_end_glow = true,   -- light the edge you cannot move past
+        cross_hint = true,      -- arrow-to-check when a swipe crosses monitors
         swipe_curve = "wsSwipe", -- hl.curve a swipe settles with (default: Hyprland's)
     })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" })

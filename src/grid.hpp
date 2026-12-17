@@ -49,6 +49,16 @@ namespace hyprplane {
         Vertical,
     };
 
+    enum class Edge {
+        Left,
+        Right,
+        Top,
+        Bottom,
+    };
+
+    // The edge a move one step along an axis heads toward.
+    Edge edgeOf(Axis axis, int step);
+
     // Where a workspace sits on the plane, or nothing if the ID is not a grid
     // cell (non-positive, or a column-0 ID such as 100 or 200).
     std::optional<Cell>            cellOf(WorkspaceNumber id, const Scheme& scheme = {});

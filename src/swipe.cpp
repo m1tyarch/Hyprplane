@@ -1,5 +1,6 @@
 #include "swipe.hpp"
 #include "glow.hpp"
+#include "hint.hpp"
 #include "settings.hpp"
 #include "slide.hpp"
 #include "workspaces.hpp"
@@ -69,6 +70,7 @@ namespace hyprplane {
         if (m_glowing)
             glow::release();
         m_glowing = false;
+        hint::release();
         m_active  = false;
         m_origin.reset();
         m_monitor.reset();
@@ -144,6 +146,7 @@ namespace hyprplane {
         static auto PDISTANCE       = CConfigValue<Config::INTEGER>("gestures:workspace_swipe_distance");
         static auto PDIRLOCK        = CConfigValue<Config::INTEGER>("gestures:workspace_swipe_direction_lock");
         static auto PDIRLOCKTHRESHO = CConfigValue<Config::INTEGER>("gestures:workspace_swipe_direction_lock_threshold");
+        static auto PCANCELRATIO    = CConfigValue<Config::FLOAT>("gestures:workspace_swipe_cancel_ratio");
 
         const double DISTANCE = std::max<int64_t>(*PDISTANCE, 1);
         const double STEP     = distance(e);
@@ -175,6 +178,15 @@ namespace hyprplane {
             m_glowing = false;
         }
         const double SHOWN = DEAD_END ? rubberBand(m_delta, DISTANCE) : m_delta;
+
+        // Pulling off the plane toward another monitor: say where letting go
+        // will take you, and when it would.
+        const auto BEYOND = DEAD_END ? (m_delta < 0 ? m_previousMonitor : m_nextMonitor).lock() : nullptr;
+        if (BEYOND) {
+            const double THRESHOLD = std::max(DISTANCE * *PCANCELRATIO, 1.0);
+            hint::show(m_monitor.lock(), edgeOf(m_axis, m_delta < 0 ? -1 : +1), std::abs(SHOWN) / DISTANCE, std::abs(m_delta) / THRESHOLD);
+        } else
+            hint::release();
 
         m_averageSpeed = (m_averageSpeed * m_speedSamples + std::abs(m_delta - PREVIOUS)) / (m_speedSamples + 1);
         m_speedSamples++;

@@ -83,4 +83,10 @@ namespace hyprplane {
         return std::nullopt;
     }
 
+    Edge edgeOf(Axis axis, int step) {
+        if (axis == Axis::Horizontal)
+            return step < 0 ? Edge::Left : Edge::Right;
+        return step < 0 ? Edge::Top : Edge::Bottom;
+    }
+
 }

@@ -18,12 +18,6 @@
 
 namespace hyprplane {
 
-    Edge edgeOf(Axis axis, int step) {
-        if (axis == Axis::Horizontal)
-            return step < 0 ? Edge::Left : Edge::Right;
-        return step < 0 ? Edge::Top : Edge::Bottom;
-    }
-
     namespace {
 
         // How the glow looks. Deliberately quiet: a hint, not an alarm.

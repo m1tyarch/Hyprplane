@@ -11,16 +11,6 @@
 
 namespace hyprplane {
 
-    enum class Edge {
-        Left,
-        Right,
-        Top,
-        Bottom,
-    };
-
-    // The edge a move one step along an axis heads toward.
-    Edge edgeOf(Axis axis, int step);
-
     namespace glow {
 
         void init();
