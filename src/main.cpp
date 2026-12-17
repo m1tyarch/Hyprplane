@@ -6,6 +6,7 @@
 //                               max_rows = 4, max_cols = 10, grow_one_step = true,
 //                               dead_end_glow = true, swipe_curve = "name" })
 //   hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" | "vertical" })
+//   hl.plugin.hyprplane.gesture({ fingers = 4, axis = "pinch" })   (the overview)
 //   hl.plugin.hyprplane.move("left" | "right" | "up" | "down")
 //   hl.plugin.hyprplane.move_window("left" | "right" | "up" | "down")
 //   hl.plugin.hyprplane.overview()   -- open or close the overview
@@ -15,6 +16,7 @@
 #include "hint.hpp"
 #include "navigate.hpp"
 #include "overview.hpp"
+#include "pinch.hpp"
 #include "settings.hpp"
 #include "slide.hpp"
 #include "swipe.hpp"
@@ -53,8 +55,17 @@ namespace {
 
         if (!FINGERS || *FINGERS < 2 || *FINGERS > 5)
             return Internal::configError(L, "hyprplane.gesture: \"fingers\" must be a number from 2 to 5");
-        if (!AXIS || (*AXIS != "horizontal" && *AXIS != "vertical"))
-            return Internal::configError(L, "hyprplane.gesture: \"axis\" must be \"horizontal\" or \"vertical\"");
+        if (!AXIS || (*AXIS != "horizontal" && *AXIS != "vertical" && *AXIS != "pinch"))
+            return Internal::configError(L, "hyprplane.gesture: \"axis\" must be \"horizontal\", \"vertical\" or \"pinch\"");
+
+        if (*AXIS == "pinch") {
+            const auto COUNT  = size_t(*FINGERS);
+            const auto RESULT = g_pTrackpadGestures->addGesture(makeUnique<hyprplane::COverviewPinchGesture>(), COUNT, TRACKPAD_GESTURE_DIR_PINCH, Input::HL_MODIFIER_NONE, 1.F, false);
+            if (!RESULT)
+                return Internal::configError(L, "hyprplane.gesture: {}", RESULT.error());
+            g_registrations.push_back({.fingers = COUNT, .direction = TRACKPAD_GESTURE_DIR_PINCH});
+            return 0;
+        }
 
         const auto AXIS_VALUE = *AXIS == "horizontal" ? hyprplane::Axis::Horizontal : hyprplane::Axis::Vertical;
         const auto DIRECTION  = *AXIS == "horizontal" ? TRACKPAD_GESTURE_DIR_HORIZONTAL : TRACKPAD_GESTURE_DIR_VERTICAL;

@@ -24,6 +24,13 @@ namespace hyprplane::overview {
     void toggle();
     bool isOpen();
 
+    // A pinch driving the zoom 1:1: fingers together open it, apart (while
+    // open) go into the selected workspace. pinchBegin says whether this
+    // pinch has the overview; `scale` is the fingers' spread, 1 at the start.
+    bool pinchBegin();
+    void pinchUpdate(double scale);
+    void pinchEnd(bool cancelled);
+
     // True while a workspace's windows are drawn into a tile. Hyprland's
     // render events fire again inside that; anything drawing on them should
     // stay out.

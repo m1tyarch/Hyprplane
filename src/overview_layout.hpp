@@ -71,4 +71,17 @@ namespace hyprplane {
     constexpr double               JELLY_LEAD = 0.55; // the leading corners' share of the time
     Corners                        jellyCorners(const Corners& from, const Corners& to, double clock);
 
+    // A pinch drives the zoom 1:1. `scale` is the fingers' spread against
+    // where they started (libinput's, 1 at the start). Bringing them in to
+    // PINCH_OUT_FULL zooms all the way out; spreading them to PINCH_IN_FULL
+    // all the way back in.
+    constexpr double               PINCH_OUT_FULL = 0.55;
+    constexpr double               PINCH_IN_FULL  = 1.7;
+    double                         pinchZoom(bool fromOpen, double scale);
+
+    // Where the zoom goes when the fingers lift: a quick flick by its
+    // direction (zoom per second), otherwise whichever end is nearer.
+    constexpr double               PINCH_FLICK = 2.0;
+    bool                           pinchSettlesOpen(double zoom, double velocity);
+
 }

@@ -118,6 +118,10 @@ namespace hyprplane {
             std::unordered_map<std::string, SP<Render::ITexture>> icons, titles;
             std::optional<icons::SSearch>                         iconSearch;
             bool                                                  drawing = false, drawingTile = false;
+            // A pinch holding the zoom, and how fast it was moving it.
+            bool                pinching = false, pinchFromOpen = false;
+            double              pinchZoomNow = 0, pinchVelocity = 0;
+            Time::steady_tp     pinchLast;
 
             SP<CEventLoopTimer> refresh;
             CHyprSignalListener render, key, button, move, monitorRemoved, reloaded;
@@ -819,6 +823,67 @@ namespace hyprplane {
             g_pEventLoopManager->removeTimer(s.refresh);
             s.refresh.reset();
         }
+    }
+
+    bool overview::pinchBegin() {
+        auto& s = state();
+        if (s.pinching || !s.zoom)
+            return false;
+        if (s.open && s.closing)
+            return false;
+        if (!s.open) {
+            open();
+            if (!s.open)
+                return false;
+            s.pinchFromOpen = false;
+        } else {
+            s.pinchFromOpen = true;
+            // Spreading goes into the selection, where Enter would.
+            const auto* TARGET = tileOf(s.selected);
+            s.focus            = TARGET && TARGET->owner.lock() == s.monitor.lock() ? s.selected : s.current;
+        }
+        s.pinching      = true;
+        s.pinchZoomNow  = s.pinchFromOpen ? 1.0 : 0.0;
+        s.pinchVelocity = 0;
+        s.pinchLast     = Time::steadyNow();
+        s.zoom->setValueAndWarp(float(s.pinchZoomNow));
+        damageAll();
+        return true;
+    }
+
+    void overview::pinchUpdate(double scale) {
+        auto& s = state();
+        if (!s.pinching || !s.zoom)
+            return;
+        const double Z   = pinchZoom(s.pinchFromOpen, scale);
+        const auto   NOW = Time::steadyNow();
+        const double DT  = std::chrono::duration<double>(NOW - s.pinchLast).count();
+        if (DT > 0.001) {
+            // Smoothed: one event's speed is noisy.
+            const double V  = (Z - s.pinchZoomNow) / DT;
+            s.pinchVelocity = 0.6 * V + 0.4 * s.pinchVelocity;
+            s.pinchLast     = NOW;
+        }
+        s.pinchZoomNow = Z;
+        s.zoom->setValueAndWarp(float(Z));
+        damageAll();
+    }
+
+    void overview::pinchEnd(bool cancelled) {
+        auto& s = state();
+        if (!s.pinching)
+            return;
+        s.pinching = false;
+        // Fingers resting before lifting: no flick.
+        if (std::chrono::duration<double>(Time::steadyNow() - s.pinchLast).count() > 0.1)
+            s.pinchVelocity = 0;
+        const bool OPEN = cancelled ? s.pinchFromOpen : pinchSettlesOpen(s.pinchZoomNow, s.pinchVelocity);
+        if (OPEN) {
+            *s.zoom = 1.F;
+            return;
+        }
+        // Into the selection, as Enter; one on another monitor is focused there.
+        close(s.pinchFromOpen ? s.selected : std::nullopt);
     }
 
     void overview::toggle() {

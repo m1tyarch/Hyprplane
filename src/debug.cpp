@@ -10,6 +10,7 @@
 //   hyprctl hyprplane-swipe key left           (a key press whose bind moves left)
 //   hyprctl hyprplane-swipe keyup              (its release)
 //   hyprctl hyprplane-swipe curve              (curves of the workspaces' slides)
+//   hyprctl hyprplane-swipe pinch 4 1 0.8 0.6  (a pinch: fingers, then its scales; "end" or "cancel" last to lift)
 
 #include "debug.hpp"
 #include "navigate.hpp"
@@ -79,6 +80,20 @@ namespace {
             return "ok";
         }
 
+        // A pinch through Hyprland's registry, as libinput would send it.
+        if (words.size() >= 4 && words[1] == "pinch") {
+            const auto FINGERS = uint32_t(std::stoul(words[2]));
+            g_pTrackpadGestures->gestureBegin(IPointer::SPinchBeginEvent{.timeMs = 0, .fingers = FINGERS});
+            for (size_t i = 3; i < words.size(); i++) {
+                if (words[i] == "end" || words[i] == "cancel") {
+                    g_pTrackpadGestures->gestureEnd(IPointer::SPinchEndEvent{.timeMs = 0, .cancelled = words[i] == "cancel"});
+                    break;
+                }
+                g_pTrackpadGestures->gestureUpdate(IPointer::SPinchUpdateEvent{.timeMs = 0, .fingers = FINGERS, .delta = {}, .scale = std::stod(words[i]), .rotation = 0});
+            }
+            return hyprplane::overview::isOpen() ? "open" : "closed";
+        }
+
         if (words.size() >= 2 && words[1] == "overview") {
             hyprplane::overview::toggle();
             return hyprplane::overview::isOpen() ? "open" : "closed";
@@ -108,7 +123,7 @@ namespace {
             return out;
         }
 
-        return "usage: hyprplane-swipe begin <fingers> | move <dx> <dy> [steps] | end | key <direction> | keyup | overview | press <keycode> | click <x> <y> | curve";
+        return "usage: hyprplane-swipe begin <fingers> | move <dx> <dy> [steps] | end | key <direction> | keyup | overview | press <keycode> | click <x> <y> | curve | pinch <fingers> <scale>... [end|cancel]";
     }
 
 }

@@ -193,8 +193,26 @@ static void testJelly() {
     CHECK(std::abs(STILL[2].x - FROM[2].x) < 1e-9);
 }
 
+static void testPinch() {
+    // From closed: fingers together zoom out, 1:1, clamped.
+    CHECK(pinchZoom(false, 1.0) == 0.0);
+    CHECK(std::abs(pinchZoom(false, 1 - (1 - PINCH_OUT_FULL) / 2) - 0.5) < 1e-9);
+    CHECK(pinchZoom(false, 0.2) == 1.0);
+    CHECK(pinchZoom(false, 1.4) == 0.0); // spreading does nothing
+    // From open: spreading zooms back in.
+    CHECK(pinchZoom(true, 1.0) == 1.0);
+    CHECK(pinchZoom(true, PINCH_IN_FULL) == 0.0);
+    CHECK(pinchZoom(true, 0.7) == 1.0);
+    // Letting go.
+    CHECK(pinchSettlesOpen(0.6, 0));
+    CHECK(!pinchSettlesOpen(0.4, 0));
+    CHECK(pinchSettlesOpen(0.2, PINCH_FLICK + 1));   // flicked out
+    CHECK(!pinchSettlesOpen(0.8, -PINCH_FLICK - 1)); // flicked in
+}
+
 int main() {
     testZoom();
+    testPinch();
     testJelly();
     testMatrixShape();
     testRowsAndColumnsLineUp();

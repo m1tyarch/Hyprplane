@@ -36,7 +36,9 @@ below; let go and it slides on from where your fingers left it.
   with its app's icon (from the GTK icon theme) and title,
   the external monitor's row set apart above, over the dimmed wallpaper;
   other monitors show just their wallpaper meanwhile. It zooms out of the
-  workspace you are on and back into the one you pick. Arrow keys and Enter, a
+  workspace you are on and back into the one you pick. A pinch
+  (`gesture({ fingers = 4, axis = "pinch" })`) drives that zoom 1:1: fingers
+  together to open, apart to go into the selected workspace. Arrow keys and Enter, a
   click or hover, Escape or the key again to close
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses
@@ -89,6 +91,7 @@ if hl.plugin.hyprplane then
     })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "vertical" })
+    hl.plugin.hyprplane.gesture({ fingers = 4, axis = "pinch" })
     hl.bind("SUPER + TAB", function() hl.plugin.hyprplane.overview() end)
 
     hl.bind("SUPER + left", function() hl.plugin.hyprplane.move("left") end)

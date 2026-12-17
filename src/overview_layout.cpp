@@ -150,4 +150,16 @@ namespace hyprplane {
         return out;
     }
 
+    double pinchZoom(bool fromOpen, double scale) {
+        if (fromOpen)
+            return std::clamp(1 - (scale - 1) / (PINCH_IN_FULL - 1), 0.0, 1.0);
+        return std::clamp((1 - scale) / (1 - PINCH_OUT_FULL), 0.0, 1.0);
+    }
+
+    bool pinchSettlesOpen(double zoom, double velocity) {
+        if (std::abs(velocity) >= PINCH_FLICK)
+            return velocity > 0;
+        return zoom >= 0.5;
+    }
+
 }
