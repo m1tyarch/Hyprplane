@@ -53,11 +53,15 @@ namespace hyprplane {
         constexpr float       ZOOM_SPEED = 3.4F;
         // A window inside a tile: a dark card with its app's icon and title.
         const CHyprColor CARD_FILL{0.11, 0.11, 0.13, 0.94};
-        const CHyprColor CARD_BORDER{1, 1, 1, 0.16};
         const CHyprColor TITLE_COLOUR{1, 1, 1, 0.88};
-        constexpr double ICON_SHARE = 0.42; // of the card's shorter side
-        constexpr double ICON_MIN = 12, ICON_MAX = 56;
-        constexpr double TITLE_PX = 11, TITLE_GAP = 5, CARD_PADDING = 6;
+        constexpr double ICON_SHARE = 0.5; // of the card's shorter side
+        constexpr double ICON_MIN = 14, ICON_MAX = 80;
+        constexpr double TITLE_PX = 22, TITLE_GAP = 8, CARD_PADDING = 8;
+        // The selection: a ring around the tile, clear of it, that glides
+        // from tile to tile.
+        constexpr double RING_GAP = 5, RING_WIDTH = 3;
+        constexpr const char* RING_CURVE = "hyprplaneOverviewRing";
+        constexpr float       RING_SPEED = 2.2F;
 
         struct SBorderStyle {
             CHyprColor colour;
@@ -98,6 +102,10 @@ namespace hyprplane {
             SP<Hyprutils::Animation::SAnimationPropertyConfig> zoomCurve;
             // The tile the zoom goes to or from: where you are, or are going.
             std::optional<WorkspaceNumber> focus;
+            // The ring glides from ringFrom to ringTo as ringMove goes 0..1.
+            Rect                           ringFrom, ringTo;
+            PHLANIMVAR<float>              ringMove;
+            SP<Hyprutils::Animation::SAnimationPropertyConfig> ringCurve;
             std::vector<STile>             tiles;   // in the monitor's logical coordinates
             std::optional<WorkspaceNumber> current, selected;
             Vector2D                       laidOutFor; // the monitor size the tiles were laid out for
@@ -135,9 +143,40 @@ namespace hyprplane {
             return IT == tiles.end() ? nullptr : &*IT;
         }
 
+        // Keys work from the start of zooming out; the pointer once the
+        // tiles are about where they will be.
+        bool taking() {
+            const auto& s = state();
+            return s.open && !s.closing;
+        }
+
         bool fullyOpen() {
             const auto& s = state();
-            return s.open && !s.closing && s.zoom && s.zoom->value() >= 1.F;
+            return taking() && s.zoom && s.zoom->value() >= 0.92F;
+        }
+
+        Rect mixRect(const Rect& a, const Rect& b, double t) {
+            return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t};
+        }
+
+        Rect ringNow() {
+            const auto& s = state();
+            return mixRect(s.ringFrom, s.ringTo, s.ringMove ? std::clamp(double(s.ringMove->value()), 0.0, 1.0) : 1.0);
+        }
+
+        void select(std::optional<WorkspaceNumber> id, bool glide = true) {
+            auto&       s    = state();
+            const auto* TILE = tileOf(id);
+            if (!TILE)
+                return;
+            s.selected = id;
+            s.ringFrom = glide ? ringNow() : TILE->tile.box;
+            s.ringTo   = TILE->tile.box;
+            if (s.ringMove) {
+                s.ringMove->setValueAndWarp(glide ? 0.F : 1.F);
+                *s.ringMove = 1.F;
+            }
+            damageAll();
         }
 
         // The end of zooming back in: nothing of the overview is left.
@@ -247,7 +286,23 @@ namespace hyprplane {
 
         void open() {
             auto& s = state();
-            if (s.open || g_pSessionLockManager->isSessionLocked())
+            if (g_pSessionLockManager->isSessionLocked())
+                return;
+            if (s.open && s.closing) {
+                // Again while zooming back in: back out from where it is.
+                const auto MONITOR = s.monitor.lock();
+                if (MONITOR && MONITOR == Desktop::focusState()->monitor() && s.zoom) {
+                    s.closing = false;
+                    s.current = MONITOR->m_activeWorkspace ? MONITOR->m_activeWorkspace->numberedID() : std::nullopt;
+                    select(s.current, false);
+                    *s.zoom = 1.F;
+                    if (s.refresh)
+                        s.refresh->updateTimeout(REFRESH);
+                    return;
+                }
+                finish();
+            }
+            if (s.open)
                 return;
 
             const auto MONITOR = Desktop::focusState()->monitor();
@@ -260,9 +315,10 @@ namespace hyprplane {
 
             s.monitor  = MONITOR;
             s.current  = MONITOR->m_activeWorkspace ? MONITOR->m_activeWorkspace->numberedID() : std::nullopt;
-            s.selected = s.current;
             s.focus    = s.current;
             s.open     = true;
+            s.selected.reset();
+            select(s.current, false);
             s.closing  = false;
             // Out of the workspace you are on; with no tile of its own (not
             // on the plane) the matrix just appears.
@@ -280,12 +336,9 @@ namespace hyprplane {
         }
 
         SBorderStyle borderOf(const STile& t) {
-            const auto& s = state();
-            if (t.tile.id == s.selected)
-                return {accentColour(), 3};
-            if (t.tile.id == s.current)
-                return {CHyprColor{1, 1, 1, 0.75}, 2};
-            return {CHyprColor{1, 1, 1, 0.28}, 1};
+            if (t.tile.id == state().current)
+                return {CHyprColor{1, 1, 1, 0.38}, 1};
+            return {CHyprColor{1, 1, 1, 0.14}, 1};
         }
 
         SP<Render::ITexture> iconTexture(const std::string& windowClass, int px) {
@@ -360,17 +413,10 @@ namespace hyprplane {
                 fill.round = ROUND;
                 ctx.m_pass.add(makeUnique<CRectPassElement>(fill));
 
-                CBorderPassElement::SBorderData border;
-                border.box        = BOX;
-                border.grad1      = Config::CGradientValueData{CARD_BORDER.modifyA(CARD_BORDER.a * alpha)};
-                border.round      = ROUND;
-                border.borderSize = std::max(1, int(std::round(scale)));
-                ctx.m_pass.add(makeUnique<CBorderPassElement>(border));
-
                 // The icon in the middle, the title under it if there is room.
                 const double ICON      = std::clamp(std::min(CARD.w, CARD.h) * ICON_SHARE, ICON_MIN, ICON_MAX);
                 const bool   FITS_ICON = ICON + 2 * CARD_PADDING <= std::min(CARD.w, CARD.h);
-                const bool   HAS_ROOM  = FITS_ICON && ICON + TITLE_GAP + TITLE_PX * 1.4 + 2 * CARD_PADDING <= CARD.h && CARD.w >= 40;
+                const bool   HAS_ROOM  = FITS_ICON && ICON + TITLE_GAP + TITLE_PX * 1.4 + 2 * CARD_PADDING <= CARD.h && CARD.w >= 80;
                 const auto   ICON_TEX  = FITS_ICON ? iconTexture(w->metadata().appID().empty() ? w->metadata().initialAppID() : w->metadata().appID(), int(std::round(ICON * scale))) : nullptr;
                 const auto   TITLE_TEX = HAS_ROOM ? titleTexture(w->metadata().title(), int(std::round(TITLE_PX * scale)), int((CARD.w - 2 * CARD_PADDING) * scale)) : nullptr;
 
@@ -389,6 +435,38 @@ namespace hyprplane {
             }
         }
 
+        // Another monitor, while zooming: its workspace's windows travel
+        // to that workspace's tile on the overview's monitor, shrinking on
+        // the way, rather than vanish. (Out of its screen before long.)
+        void drawLeaving(Render::CRenderContext& ctx, const PHLMONITOR& monitor, const Time::steady_tp& now) {
+            auto&      s       = state();
+            const auto HOME    = s.monitor.lock();
+            const auto WS      = monitor->m_activeWorkspace;
+            const auto ZOOM    = s.zoom ? std::clamp(double(s.zoom->value()), 0.0, 1.0) : 1.0;
+            const auto ID      = WS ? WS->numberedID() : std::nullopt;
+            const auto* TILE   = tileOf(ID);
+            const auto* FOCUS  = tileOf(s.focus);
+            if (!HOME || !WS || !TILE || ZOOM >= 1.0 || monitor->m_transformedSize.x <= 0)
+                return;
+
+            const Rect HOME_SCREEN{0, 0, HOME->m_size.x, HOME->m_size.y};
+            const Rect ON_HOME = FOCUS ? zoomed(TILE->tile.box, FOCUS->tile.box, HOME_SCREEN, ZOOM) : TILE->tile.box;
+            // Both in global coordinates, then this monitor's.
+            const Rect FROM{monitor->m_position.x, monitor->m_position.y, monitor->m_size.x, monitor->m_size.y};
+            const Rect TO{HOME->m_position.x + ON_HOME.x, HOME->m_position.y + ON_HOME.y, ON_HOME.w, ON_HOME.h};
+            const auto T     = mixRect(FROM, TO, ZOOM);
+            const auto LOCAL = Rect{T.x - monitor->m_position.x, T.y - monitor->m_position.y, T.w, T.h};
+            if (LOCAL.x >= monitor->m_size.x || LOCAL.y >= monitor->m_size.y || LOCAL.x + LOCAL.w <= 0 || LOCAL.y + LOCAL.h <= 0)
+                return;
+
+            ctx.m_data.noSimplify     = true;
+            const auto  BOX           = pixels(LOCAL, monitor->m_scale);
+            const float SCALE_TO_TILE = float(BOX.w / monitor->m_transformedSize.x);
+            s.drawingTile             = true;
+            (g_pHyprRenderer.get()->*RENDER_CLIENTS)(ctx, monitor, WS, now, Render::eSceneMode::WORKSPACE_WINDOWS, Vector2D{BOX.x, BOX.y} / SCALE_TO_TILE, SCALE_TO_TILE);
+            s.drawingTile = false;
+        }
+
         void draw(Render::CRenderContext& ctx, const PHLMONITOR& monitor) {
             auto&      s        = state();
             auto*      renderer = g_pHyprRenderer.get();
@@ -401,8 +479,10 @@ namespace hyprplane {
                 if (const auto LAYER = ref.lock())
                     (renderer->*RENDER_LAYER)(ctx, LAYER, monitor, NOW, false, false, false);
             }
-            if (monitor != s.monitor.lock())
+            if (monitor != s.monitor.lock()) {
+                drawLeaving(ctx, monitor, NOW);
                 return;
+            }
 
             // The monitor changed size (a mode change, a nested window resized).
             if (monitor->m_size != s.laidOutFor)
@@ -466,6 +546,19 @@ namespace hyprplane {
                 border.borderSize = std::max(1, int(std::round(STYLE.width * SCALE)));
                 ctx.m_pass.add(makeUnique<CBorderPassElement>(border));
             }
+
+            if (s.selected && tileOf(s.selected)) {
+                const Rect AT   = ringNow();
+                const Rect TILE = FOCUS ? zoomed(AT, FOCUS->tile.box, SCREEN, ZOOM) : AT;
+                const Rect RING{TILE.x - RING_GAP - RING_WIDTH, TILE.y - RING_GAP - RING_WIDTH, TILE.w + 2 * (RING_GAP + RING_WIDTH), TILE.h + 2 * (RING_GAP + RING_WIDTH)};
+                const auto ACCENT = accentColour();
+                CBorderPassElement::SBorderData ring;
+                ring.box        = pixels(RING, SCALE);
+                ring.grad1      = Config::CGradientValueData{ACCENT.modifyA(ACCENT.a * ZOOM * ZOOM)};
+                ring.round      = int(std::round((ROUNDING + RING_GAP + RING_WIDTH) * SCALE * ZOOM));
+                ring.borderSize = int(std::round(RING_WIDTH * SCALE));
+                ctx.m_pass.add(makeUnique<CBorderPassElement>(ring));
+            }
         }
 
         bool isModifier(uint32_t key) {
@@ -487,23 +580,22 @@ namespace hyprplane {
             auto& s = state();
             if (!s.selected)
                 return;
-            if (const auto NEXT = neighbourTile(plainTiles(), *s.selected, direction)) {
-                s.selected = NEXT;
-                damageAll();
-            }
+            if (const auto NEXT = neighbourTile(plainTiles(), *s.selected, direction))
+                select(NEXT);
         }
 
         // Handles a key while open. Returns whether it is swallowed: every
         // key but modifiers is, so nothing types into a window you cannot see.
         bool onKey(uint32_t key, bool pressed) {
-            if (isModifier(key))
+            // Zooming back in, it is as good as closed: keys go on as usual,
+            // the shortcut included, which turns it round.
+            if (isModifier(key) || !taking())
                 return false;
             if (!pressed)
                 return true;
             // The shortcut again while zooming out: straight back in.
-            if (!fullyOpen()) {
-                if (key == KEY_ESC || key == KEY_TAB)
-                    close(std::nullopt);
+            if (!fullyOpen() && (key == KEY_ESC || key == KEY_TAB)) {
+                close(std::nullopt);
                 return true;
             }
             switch (key) {
@@ -537,7 +629,10 @@ namespace hyprplane {
         // Quick off the mark, a long soft landing.
         const auto CURVE = [] { Animation::mgr()->addBezierWithName(ZOOM_CURVE, {0.16, 1.0}, {0.3, 1.0}); };
         CURVE();
-        s.reloaded                  = Event::bus()->m_events.config.reloaded.listen(CURVE);
+        s.reloaded                  = Event::bus()->m_events.config.reloaded.listen([] {
+            Animation::mgr()->addBezierWithName(ZOOM_CURVE, {0.16, 1.0}, {0.3, 1.0});
+            Animation::mgr()->addBezierWithName(RING_CURVE, {0.25, 1.0}, {0.5, 1.0});
+        });
         s.zoomCurve                 = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
         s.zoomCurve->overridden     = true;
         s.zoomCurve->internalBezier = ZOOM_CURVE;
@@ -546,6 +641,25 @@ namespace hyprplane {
         s.zoomCurve->pValues        = s.zoomCurve;
         Animation::mgr()->createAnimation(0.F, s.zoom, s.zoomCurve, AVARDAMAGE_NONE);
         s.zoom->setUpdateCallback([](auto) {
+            // Done when it looks done: the curve's soft tail would keep the
+            // overview (and its hold on input) for most of a second more.
+            if (state().closing && state().zoom->value() < 0.004F) {
+                finish();
+                return;
+            }
+            damageAll();
+        });
+
+        const auto RING = [] { Animation::mgr()->addBezierWithName(RING_CURVE, {0.25, 1.0}, {0.5, 1.0}); };
+        RING();
+        s.ringCurve                  = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
+        s.ringCurve->overridden      = true;
+        s.ringCurve->internalBezier  = RING_CURVE;
+        s.ringCurve->internalSpeed   = RING_SPEED;
+        s.ringCurve->internalEnabled = 1;
+        s.ringCurve->pValues         = s.ringCurve;
+        Animation::mgr()->createAnimation(1.F, s.ringMove, s.ringCurve, AVARDAMAGE_NONE);
+        s.ringMove->setUpdateCallback([](auto) {
             if (const auto MONITOR = state().monitor.lock())
                 g_pHyprRenderer->damageMonitor(MONITOR);
         });
@@ -587,7 +701,7 @@ namespace hyprplane {
         });
 
         s.button = Event::bus()->m_events.input.mouse.button.listen([](const IPointer::SButtonEvent& e, Event::SCallbackInfo& info) {
-            if (!state().open)
+            if (!taking())
                 return;
             info.cancelled = true;
             if (e.state == WL_POINTER_BUTTON_STATE_PRESSED && e.button == BTN_LEFT && fullyOpen())
@@ -598,10 +712,8 @@ namespace hyprplane {
             auto& s = state();
             if (!fullyOpen())
                 return;
-            if (const auto HOVER = tileUnder(pos); HOVER && HOVER != s.selected) {
-                s.selected = HOVER;
-                damageAll();
-            }
+            if (const auto HOVER = tileUnder(pos); HOVER && HOVER != s.selected)
+                select(HOVER);
         });
 
         s.monitorRemoved = Event::bus()->m_events.monitor.removed.listen([](PHLMONITOR) {
@@ -620,9 +732,11 @@ namespace hyprplane {
         s.move.reset();
         s.monitorRemoved.reset();
         s.reloaded.reset();
-        if (s.zoom) {
-            s.zoom->resetAllCallbacks();
-            s.zoom.reset();
+        for (auto* var : {&s.zoom, &s.ringMove}) {
+            if (*var) {
+                (*var)->resetAllCallbacks();
+                var->reset();
+            }
         }
         if (s.refresh) {
             g_pEventLoopManager->removeTimer(s.refresh);
@@ -631,8 +745,8 @@ namespace hyprplane {
     }
 
     void overview::toggle() {
-        if (state().open)
-            close(std::nullopt); // ignored if already closing
+        if (taking())
+            close(std::nullopt);
         else
             open();
     }
