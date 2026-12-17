@@ -53,4 +53,9 @@ namespace hyprplane {
     };
     std::optional<WorkspaceNumber> tileAt(const std::vector<OverviewTile>& tiles, Point2 at);
 
+    // Where a box of the matrix is while zooming: at zoom 0 the matrix is
+    // magnified so that `focus` covers `screen` (the workspace you are on,
+    // its neighbours just past the edges), at 1 it is as laid out.
+    Rect                           zoomed(const Rect& box, const Rect& focus, const Rect& screen, double zoom);
+
 }

@@ -116,4 +116,11 @@ namespace hyprplane {
         return std::nullopt;
     }
 
+    Rect zoomed(const Rect& box, const Rect& focus, const Rect& screen, double zoom) {
+        const double K = focus.w > 0 ? screen.w / focus.w : 1;
+        const Rect   FAR{screen.x + (box.x - focus.x) * K, screen.y + (box.y - focus.y) * K, box.w * K, box.h * K};
+        const auto   MIX = [zoom](double a, double b) { return a + (b - a) * zoom; };
+        return {MIX(FAR.x, box.x), MIX(FAR.y, box.y), MIX(FAR.w, box.w), MIX(FAR.h, box.h)};
+    }
+
 }

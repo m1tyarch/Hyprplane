@@ -35,7 +35,8 @@ below; let go and it slides on from where your fingers left it.
   workspace at once as a matrix of frosted tiles, each window in them a card
   with its app's icon (from the GTK icon theme) and title,
   the external monitor's row set apart above, over the dimmed wallpaper;
-  other monitors show just their wallpaper meanwhile. Arrow keys and Enter, a
+  other monitors show just their wallpaper meanwhile. It zooms out of the
+  workspace you are on and back into the one you pick. Arrow keys and Enter, a
   click or hover, Escape or the key again to close
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses

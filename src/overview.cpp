@@ -5,6 +5,7 @@
 #include "settings.hpp"
 
 #include <hyprland/src/Compositor.hpp>
+#include <hyprland/src/animation/AnimationManager.hpp>
 #include <hyprland/src/config/shared/actions/ConfigActions.hpp>
 #include <hyprland/src/config/shared/complex/ComplexDataTypes.hpp>
 #include <hyprland/src/desktop/state/FocusState.hpp>
@@ -47,6 +48,9 @@ namespace hyprplane {
         constexpr float  TILE_FILL    = 0.08F; // a workspace's frame, frosted
         constexpr double ROUNDING     = 12.0;  // logical px, tiles and windows alike
         constexpr auto   REFRESH      = std::chrono::milliseconds(200); // titles and moved windows
+        // The zoom in and out: Hyprland's speed is tenths of a second.
+        constexpr const char* ZOOM_CURVE = "hyprplaneOverview";
+        constexpr float       ZOOM_SPEED = 3.4F;
         // A window inside a tile: a dark card with its app's icon and title.
         const CHyprColor CARD_FILL{0.11, 0.11, 0.13, 0.94};
         const CHyprColor CARD_BORDER{1, 1, 1, 0.16};
@@ -64,13 +68,17 @@ namespace hyprplane {
         // it keeps protected. A using-declaration in a subclass names them;
         // the pointers still belong to IHyprRenderer and are called on it.
         struct SRendererAccess : Render::IHyprRenderer {
+            using IHyprRenderer::renderAllClientsForWorkspace;
             using IHyprRenderer::renderBackground;
             using IHyprRenderer::renderLayer;
         };
 
+        using RenderClientsFn = void (Render::IHyprRenderer::*)(Render::CRenderContext&, PHLMONITOR, PHLWORKSPACE, const Time::steady_tp&, Render::eSceneMode, const Vector2D&,
+                                                                const float&);
         using RenderBackgroundFn = void (Render::IHyprRenderer::*)(Render::CRenderContext&, PHLMONITOR);
         using RenderLayerFn      = void (Render::IHyprRenderer::*)(Render::CRenderContext&, PHLLS, PHLMONITOR, const Time::steady_tp&, bool, bool, bool);
 
+        constexpr RenderClientsFn    RENDER_CLIENTS    = &SRendererAccess::renderAllClientsForWorkspace;
         constexpr RenderBackgroundFn RENDER_BACKGROUND = &SRendererAccess::renderBackground;
         constexpr RenderLayerFn      RENDER_LAYER      = &SRendererAccess::renderLayer;
 
@@ -81,18 +89,25 @@ namespace hyprplane {
         };
 
         struct SState {
-            bool                           open = false;
+            // Open from the first frame of zooming out to the last of zooming
+            // back in; input is taken only once fully out.
+            bool                           open = false, closing = false;
             PHLMONITORREF                  monitor; // where the matrix is drawn
+            // 0: the workspace fills the screen; 1: the matrix as laid out.
+            PHLANIMVAR<float>              zoom;
+            SP<Hyprutils::Animation::SAnimationPropertyConfig> zoomCurve;
+            // The tile the zoom goes to or from: where you are, or are going.
+            std::optional<WorkspaceNumber> focus;
             std::vector<STile>             tiles;   // in the monitor's logical coordinates
             std::optional<WorkspaceNumber> current, selected;
             Vector2D                       laidOutFor; // the monitor size the tiles were laid out for
             // Textures by what they show; dropped on close.
             std::unordered_map<std::string, SP<Render::ITexture>> icons, titles;
             std::optional<icons::SSearch>                         iconSearch;
-            bool                                                  drawing = false;
+            bool                                                  drawing = false, drawingTile = false;
 
             SP<CEventLoopTimer> refresh;
-            CHyprSignalListener render, key, button, move, monitorRemoved;
+            CHyprSignalListener render, key, button, move, monitorRemoved, reloaded;
         };
 
         SState& state() {
@@ -112,24 +127,74 @@ namespace hyprplane {
             return out;
         }
 
-        void close(std::optional<WorkspaceNumber> go) {
+        const STile* tileOf(std::optional<WorkspaceNumber> id) {
+            if (!id)
+                return nullptr;
+            const auto& tiles = state().tiles;
+            const auto  IT    = std::ranges::find_if(tiles, [&](const auto& t) { return t.tile.exists && t.tile.id == *id; });
+            return IT == tiles.end() ? nullptr : &*IT;
+        }
+
+        bool fullyOpen() {
+            const auto& s = state();
+            return s.open && !s.closing && s.zoom && s.zoom->value() >= 1.F;
+        }
+
+        // The end of zooming back in: nothing of the overview is left.
+        void finish() {
             auto& s = state();
-            if (!s.open)
-                return;
-            s.open = false;
+            s.open    = false;
+            s.closing = false;
             if (s.refresh)
                 s.refresh->updateTimeout(std::nullopt);
             damageAll();
-
-            if (go && go != s.current) {
-                const auto IT = std::ranges::find_if(s.tiles, [&](const auto& t) { return t.tile.exists && t.tile.id == *go; });
-                if (IT != s.tiles.end() && IT->workspace.lock())
-                    (void)Config::Actions::changeWorkspace(std::to_string(*go));
-            }
             s.tiles.clear();
             s.monitor.reset();
+            s.focus.reset();
             s.icons.clear();
             s.titles.clear();
+        }
+
+        // Switches to a workspace on the overview's monitor at once: the
+        // overview covers the screen, and it zooms into it as Hyprland's
+        // own slide would.
+        void switchNow(const PHLMONITOR& monitor, const PHLWORKSPACE& workspace) {
+            const auto PREVIOUS = monitor->m_activeWorkspace;
+            monitor->changeWorkspace(workspace);
+            for (const auto& ws : {PREVIOUS, workspace}) {
+                if (!ws)
+                    continue;
+                ws->m_renderOffset->warp();
+                ws->m_alpha->warp();
+            }
+        }
+
+        void close(std::optional<WorkspaceNumber> go) {
+            auto& s = state();
+            if (!s.open || s.closing)
+                return;
+            s.closing = true;
+
+            const auto MONITOR = s.monitor.lock();
+            const auto TARGET  = go && go != s.current ? tileOf(go) : nullptr;
+            const auto WS      = TARGET ? TARGET->workspace.lock() : nullptr;
+            s.focus            = s.current;
+            if (WS && MONITOR) {
+                if (WS->m_monitor == MONITOR) {
+                    // Zoom into where you are going.
+                    switchNow(MONITOR, WS);
+                    if (MONITOR->m_activeWorkspace == WS)
+                        s.focus = go;
+                } else
+                    // Another monitor's: back into this one's, and focus goes there.
+                    (void)Config::Actions::changeWorkspace(std::to_string(*go));
+            }
+            if (!tileOf(s.focus) || !s.zoom || !MONITOR) {
+                finish();
+                return;
+            }
+            *s.zoom = 0.F;
+            damageAll();
         }
 
         // Lays the tiles out for a monitor from the workspaces there are now.
@@ -196,7 +261,15 @@ namespace hyprplane {
             s.monitor  = MONITOR;
             s.current  = MONITOR->m_activeWorkspace ? MONITOR->m_activeWorkspace->numberedID() : std::nullopt;
             s.selected = s.current;
+            s.focus    = s.current;
             s.open     = true;
+            s.closing  = false;
+            // Out of the workspace you are on; with no tile of its own (not
+            // on the plane) the matrix just appears.
+            if (s.zoom) {
+                s.zoom->setValueAndWarp(tileOf(s.focus) ? 0.F : 1.F);
+                *s.zoom = 1.F;
+            }
             if (s.refresh)
                 s.refresh->updateTimeout(REFRESH);
             damageAll();
@@ -245,18 +318,19 @@ namespace hyprplane {
             return texture;
         }
 
-        void addTexture(Render::CRenderContext& ctx, const SP<Render::ITexture>& tex, const CBox& box) {
+        void addTexture(Render::CRenderContext& ctx, const SP<Render::ITexture>& tex, const CBox& box, float alpha) {
             CTexPassElement::SRenderData data;
             data.tex = tex;
             data.box = box;
+            data.a   = alpha;
             ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(data)));
         }
 
         // A workspace's windows as cards where they sit on their monitor,
         // scaled into the tile: the app's icon and title, not the content,
         // which would be too small to read.
-        void drawWindows(Render::CRenderContext& ctx, const STile& t, const PHLWORKSPACE& workspace, const PHLMONITOR& owner, double scale) {
-            const double K = t.tile.box.w / owner->m_size.x; // owner logical px -> tile logical px
+        void drawWindows(Render::CRenderContext& ctx, const Rect& tile, const PHLWORKSPACE& workspace, const PHLMONITOR& owner, double scale, float alpha) {
+            const double K = tile.w / owner->m_size.x; // owner logical px -> tile logical px
 
             std::vector<PHLWINDOW> windows;
             for (const auto& w : Desktop::windowState()->windows())
@@ -270,10 +344,10 @@ namespace hyprplane {
                 const auto SIZE = w->size(Desktop::View::IGeometric::GEOMETRIC_GOAL);
 
                 // In the tile, logical, clipped to it.
-                double x0 = t.tile.box.x + POS.x * K, y0 = t.tile.box.y + POS.y * K;
+                double x0 = tile.x + POS.x * K, y0 = tile.y + POS.y * K;
                 double x1 = x0 + SIZE.x * K, y1 = y0 + SIZE.y * K;
-                x0 = std::max(x0, t.tile.box.x), y0 = std::max(y0, t.tile.box.y);
-                x1 = std::min(x1, t.tile.box.x + t.tile.box.w), y1 = std::min(y1, t.tile.box.y + t.tile.box.h);
+                x0 = std::max(x0, tile.x), y0 = std::max(y0, tile.y);
+                x1 = std::min(x1, tile.x + tile.w), y1 = std::min(y1, tile.y + tile.h);
                 if (x1 - x0 < 4 || y1 - y0 < 4)
                     continue;
                 const Rect CARD{x0, y0, x1 - x0, y1 - y0};
@@ -282,13 +356,13 @@ namespace hyprplane {
 
                 CRectPassElement::SRectData fill;
                 fill.box   = BOX;
-                fill.color = CARD_FILL;
+                fill.color = CARD_FILL.modifyA(CARD_FILL.a * alpha);
                 fill.round = ROUND;
                 ctx.m_pass.add(makeUnique<CRectPassElement>(fill));
 
                 CBorderPassElement::SBorderData border;
                 border.box        = BOX;
-                border.grad1      = Config::CGradientValueData{CARD_BORDER};
+                border.grad1      = Config::CGradientValueData{CARD_BORDER.modifyA(CARD_BORDER.a * alpha)};
                 border.round      = ROUND;
                 border.borderSize = std::max(1, int(std::round(scale)));
                 ctx.m_pass.add(makeUnique<CBorderPassElement>(border));
@@ -305,12 +379,12 @@ namespace hyprplane {
                 const double CONTENT  = ICON_H + (ICON_TEX && TITLE_TEX ? TITLE_GAP : 0) + TITLE_H;
                 double       cy       = CARD.y + (CARD.h - CONTENT) / 2;
                 if (ICON_TEX) {
-                    addTexture(ctx, ICON_TEX, pixels({CARD.x + (CARD.w - ICON) / 2, cy, ICON, ICON}, scale));
+                    addTexture(ctx, ICON_TEX, pixels({CARD.x + (CARD.w - ICON) / 2, cy, ICON, ICON}, scale), alpha);
                     cy += ICON + TITLE_GAP;
                 }
                 if (TITLE_TEX) {
                     const double W = TITLE_TEX->m_size.x / scale;
-                    addTexture(ctx, TITLE_TEX, pixels({CARD.x + (CARD.w - W) / 2, cy, W, TITLE_H}, scale));
+                    addTexture(ctx, TITLE_TEX, pixels({CARD.x + (CARD.w - W) / 2, cy, W, TITLE_H}, scale), alpha);
                 }
             }
         }
@@ -340,37 +414,56 @@ namespace hyprplane {
             ctx.m_data.noSimplify = true;
 
             const double SCALE = monitor->m_scale;
+            const double ZOOM  = s.zoom ? std::clamp(double(s.zoom->value()), 0.0, 1.0) : 1.0;
+            const Rect   SCREEN{0, 0, monitor->m_size.x, monitor->m_size.y};
+            const auto*  FOCUS = tileOf(s.focus);
 
             CRectPassElement::SRectData dim;
             dim.box   = {0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y};
-            dim.color = CHyprColor{0, 0, 0, DIM};
+            dim.color = CHyprColor{0, 0, 0, float(DIM * ZOOM)};
             ctx.m_pass.add(makeUnique<CRectPassElement>(dim));
 
-            const int ROUND = int(std::round(ROUNDING * SCALE));
             for (const auto& t : s.tiles) {
                 // Empty cells keep their place in the grid, unseen.
                 if (!t.tile.exists)
                     continue;
-                const auto BOX = pixels(t.tile.box, SCALE);
+                const Rect TILE = FOCUS ? zoomed(t.tile.box, FOCUS->tile.box, SCREEN, ZOOM) : t.tile.box;
+                // Off screen while zoomed in: nothing to draw.
+                if (TILE.x >= SCREEN.w || TILE.y >= SCREEN.h || TILE.x + TILE.w <= 0 || TILE.y + TILE.h <= 0)
+                    continue;
+                const auto BOX       = pixels(TILE, SCALE);
+                const bool IS_FOCUS  = FOCUS == &t;
+                const int  ROUND     = int(std::round(ROUNDING * SCALE * ZOOM));
+                const auto WORKSPACE = t.workspace.lock();
+                const auto OWNER     = t.owner.lock();
 
                 CRectPassElement::SRectData fill;
                 fill.box   = BOX;
-                fill.color = CHyprColor{1, 1, 1, TILE_FILL};
+                fill.color = CHyprColor{1, 1, 1, float(TILE_FILL * ZOOM)};
                 fill.round = ROUND;
                 fill.blur  = true;
                 ctx.m_pass.add(makeUnique<CRectPassElement>(fill));
 
-                const auto WORKSPACE = t.workspace.lock();
-                const auto OWNER     = t.owner.lock();
-                if (WORKSPACE && OWNER && OWNER->m_size.x > 0)
-                    drawWindows(ctx, t, WORKSPACE, OWNER, SCALE);
+                // While zooming, the workspace zoomed from or into is itself,
+                // live, and its cards come up over the windows as it shrinks.
+                float cards = 1.F;
+                if (IS_FOCUS && ZOOM < 1.0 && WORKSPACE && OWNER == monitor) {
+                    const float SCALE_TO_TILE = float(BOX.w / monitor->m_transformedSize.x);
+                    s.drawingTile             = true;
+                    (renderer->*RENDER_CLIENTS)(ctx, monitor, WORKSPACE, NOW, Render::eSceneMode::WORKSPACE_WINDOWS, Vector2D{BOX.x, BOX.y} / SCALE_TO_TILE, SCALE_TO_TILE);
+                    s.drawingTile = false;
+                    const double T = std::clamp((ZOOM - 0.25) / 0.6, 0.0, 1.0);
+                    cards          = float(T * T * (3 - 2 * T));
+                }
+                if (WORKSPACE && OWNER && OWNER->m_size.x > 0 && cards > 0.F)
+                    drawWindows(ctx, TILE, WORKSPACE, OWNER, SCALE, cards);
 
                 const auto                     STYLE = borderOf(t);
                 CBorderPassElement::SBorderData border;
                 border.box        = BOX;
-                border.grad1      = Config::CGradientValueData{STYLE.colour};
+                border.grad1      = Config::CGradientValueData{STYLE.colour.modifyA(STYLE.colour.a * ZOOM)};
                 border.round      = ROUND;
-                border.borderSize = int(std::round(STYLE.width * SCALE));
+                border.borderSize = std::max(1, int(std::round(STYLE.width * SCALE)));
                 ctx.m_pass.add(makeUnique<CBorderPassElement>(border));
             }
         }
@@ -407,6 +500,12 @@ namespace hyprplane {
                 return false;
             if (!pressed)
                 return true;
+            // The shortcut again while zooming out: straight back in.
+            if (!fullyOpen()) {
+                if (key == KEY_ESC || key == KEY_TAB)
+                    close(std::nullopt);
+                return true;
+            }
             switch (key) {
                 case KEY_LEFT: step(Direction::Left); break;
                 case KEY_RIGHT: step(Direction::Right); break;
@@ -434,6 +533,28 @@ namespace hyprplane {
 
     void overview::init() {
         auto& s = state();
+
+        // Quick off the mark, a long soft landing.
+        const auto CURVE = [] { Animation::mgr()->addBezierWithName(ZOOM_CURVE, {0.16, 1.0}, {0.3, 1.0}); };
+        CURVE();
+        s.reloaded                  = Event::bus()->m_events.config.reloaded.listen(CURVE);
+        s.zoomCurve                 = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
+        s.zoomCurve->overridden     = true;
+        s.zoomCurve->internalBezier = ZOOM_CURVE;
+        s.zoomCurve->internalSpeed  = ZOOM_SPEED;
+        s.zoomCurve->internalEnabled = 1;
+        s.zoomCurve->pValues        = s.zoomCurve;
+        Animation::mgr()->createAnimation(0.F, s.zoom, s.zoomCurve, AVARDAMAGE_NONE);
+        s.zoom->setUpdateCallback([](auto) {
+            if (const auto MONITOR = state().monitor.lock())
+                g_pHyprRenderer->damageMonitor(MONITOR);
+        });
+        s.zoom->setCallbackOnEnd(
+            [](auto) {
+                if (state().closing)
+                    finish();
+            },
+            false);
 
         s.refresh = makeShared<CEventLoopTimer>(
             std::nullopt,
@@ -469,13 +590,13 @@ namespace hyprplane {
             if (!state().open)
                 return;
             info.cancelled = true;
-            if (e.state == WL_POINTER_BUTTON_STATE_PRESSED && e.button == BTN_LEFT)
+            if (e.state == WL_POINTER_BUTTON_STATE_PRESSED && e.button == BTN_LEFT && fullyOpen())
                 clickAt(g_pInputManager->getMouseCoordsInternal());
         });
 
         s.move = Event::bus()->m_events.input.mouse.move.listen([](const Vector2D& pos, Event::SCallbackInfo&) {
             auto& s = state();
-            if (!s.open)
+            if (!fullyOpen())
                 return;
             if (const auto HOVER = tileUnder(pos); HOVER && HOVER != s.selected) {
                 s.selected = HOVER;
@@ -491,12 +612,18 @@ namespace hyprplane {
 
     void overview::shutdown() {
         auto& s = state();
-        close(std::nullopt);
+        if (s.open)
+            finish();
         s.render.reset();
         s.key.reset();
         s.button.reset();
         s.move.reset();
         s.monitorRemoved.reset();
+        s.reloaded.reset();
+        if (s.zoom) {
+            s.zoom->resetAllCallbacks();
+            s.zoom.reset();
+        }
         if (s.refresh) {
             g_pEventLoopManager->removeTimer(s.refresh);
             s.refresh.reset();
@@ -505,13 +632,17 @@ namespace hyprplane {
 
     void overview::toggle() {
         if (state().open)
-            close(std::nullopt);
+            close(std::nullopt); // ignored if already closing
         else
             open();
     }
 
     bool overview::isOpen() {
         return state().open;
+    }
+
+    bool overview::drawingTile() {
+        return state().drawingTile;
     }
 
     void overview::press(uint32_t keycode) {
@@ -532,7 +663,7 @@ namespace hyprplane {
     }
 
     void overview::clickAt(const Vector2D& global) {
-        if (!state().open)
+        if (!fullyOpen())
             return;
         close(tileUnder(global)); // a click off the tiles just closes
     }

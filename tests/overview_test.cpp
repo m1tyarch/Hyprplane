@@ -151,7 +151,28 @@ static void testHitTest() {
     CHECK(!tileAt(TILES, {E.x + E.w / 2, E.y + E.h / 2}));
 }
 
+static bool near(const Rect& a, const Rect& b) {
+    return std::abs(a.x - b.x) < 1e-9 && std::abs(a.y - b.y) < 1e-9 && std::abs(a.w - b.w) < 1e-9 && std::abs(a.h - b.h) < 1e-9;
+}
+
+static void testZoom() {
+    const Rect SCREEN{0, 0, 1920, 1080};
+    const Rect FOCUS{600, 400, 320, 180}; // a sixth of the screen
+    const Rect RIGHT{940, 400, 320, 180}; // its neighbour, 20 px apart
+
+    // Zoomed in, the focus tile is the screen...
+    CHECK(near(zoomed(FOCUS, FOCUS, SCREEN, 0), SCREEN));
+    // ...and the neighbour lies just past the right edge, the gap magnified.
+    CHECK(near(zoomed(RIGHT, FOCUS, SCREEN, 0), Rect{1920 + 120, 0, 1920, 1080}));
+    // Zoomed out, everything is as laid out.
+    CHECK(near(zoomed(RIGHT, FOCUS, SCREEN, 1), RIGHT));
+    // Halfway is halfway.
+    const auto HALF = zoomed(FOCUS, FOCUS, SCREEN, 0.5);
+    CHECK(near(HALF, Rect{300, 200, 1120, 630}));
+}
+
 int main() {
+    testZoom();
     testMatrixShape();
     testRowsAndColumnsLineUp();
     testCentredAndModest();
