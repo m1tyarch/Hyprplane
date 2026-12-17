@@ -60,10 +60,10 @@ namespace hyprplane {
         constexpr double ICON_MIN = 14, ICON_MAX = 80;
         constexpr double TITLE_PX = 22, TITLE_GAP = 8, CARD_PADDING = 8;
         // The selection: a ring around the tile, clear of it, that glides
-        // from tile to tile like jelly (see jellyCorners), 200 ms in all.
+        // from tile to tile like jelly (see jellyCorners), 150 ms in all.
         constexpr double RING_GAP = 5, RING_WIDTH = 3;
         constexpr const char* RING_CURVE = "hyprplaneOverviewRing";
-        constexpr float       RING_SPEED = 2.0F;
+        constexpr float       RING_SPEED = 1.5F;
 
         struct SBorderStyle {
             CHyprColor colour;
