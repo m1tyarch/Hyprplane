@@ -75,8 +75,8 @@ namespace hyprplane {
     // where they started (libinput's, 1 at the start). Bringing them in to
     // PINCH_OUT_FULL zooms all the way out; spreading them to PINCH_IN_FULL
     // all the way back in.
-    constexpr double               PINCH_OUT_FULL = 0.55;
-    constexpr double               PINCH_IN_FULL  = 1.7;
+    constexpr double               PINCH_OUT_FULL = 0.75;
+    constexpr double               PINCH_IN_FULL  = 1.35;
     double                         pinchZoom(bool fromOpen, double scale);
 
     // Where the zoom goes when the fingers lift: a quick flick by its
