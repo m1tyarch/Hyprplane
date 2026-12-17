@@ -171,8 +171,31 @@ static void testZoom() {
     CHECK(near(HALF, Rect{300, 200, 1120, 630}));
 }
 
+static void testJelly() {
+    const Rect A{0, 0, 100, 60}, B{300, 0, 100, 60}; // a move to the right
+    const auto FROM = cornersOf(A), TO = cornersOf(B);
+    const auto START = jellyCorners(FROM, TO, 0), END = jellyCorners(FROM, TO, 1);
+    for (size_t i = 0; i < 4; i++) {
+        CHECK(std::abs(START[i].x - FROM[i].x) < 1e-9 && std::abs(START[i].y - FROM[i].y) < 1e-9);
+        CHECK(std::abs(END[i].x - TO[i].x) < 1e-9 && std::abs(END[i].y - TO[i].y) < 1e-9);
+    }
+    // Midway the right corners (leading) are further on than the left: stretched.
+    const auto MID = jellyCorners(FROM, TO, 0.3);
+    CHECK(MID[1].x - FROM[1].x > MID[0].x - FROM[0].x + 20);
+    CHECK(MID[1].x - MID[0].x > 100);
+    // The leading corners arrive well before the whole time is up, the
+    // trailing ones only at the end.
+    const auto LED = jellyCorners(FROM, TO, 0.6);
+    CHECK(std::abs(LED[1].x - TO[1].x) < 1e-9 && std::abs(LED[2].x - TO[2].x) < 1e-9);
+    CHECK(LED[0].x < TO[0].x - 1);
+    // Nowhere to go: nothing moves out of place.
+    const auto STILL = jellyCorners(FROM, FROM, 0.5);
+    CHECK(std::abs(STILL[2].x - FROM[2].x) < 1e-9);
+}
+
 int main() {
     testZoom();
+    testJelly();
     testMatrixShape();
     testRowsAndColumnsLineUp();
     testCentredAndModest();

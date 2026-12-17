@@ -32,6 +32,8 @@
 
 #include <linux/input-event-codes.h>
 
+#include <cairo/cairo.h>
+
 #include <algorithm>
 #include <string>
 #include <unordered_map>
@@ -58,10 +60,10 @@ namespace hyprplane {
         constexpr double ICON_MIN = 14, ICON_MAX = 80;
         constexpr double TITLE_PX = 22, TITLE_GAP = 8, CARD_PADDING = 8;
         // The selection: a ring around the tile, clear of it, that glides
-        // from tile to tile.
+        // from tile to tile like jelly (see jellyCorners), 200 ms in all.
         constexpr double RING_GAP = 5, RING_WIDTH = 3;
         constexpr const char* RING_CURVE = "hyprplaneOverviewRing";
-        constexpr float       RING_SPEED = 2.2F;
+        constexpr float       RING_SPEED = 2.0F;
 
         struct SBorderStyle {
             CHyprColor colour;
@@ -102,9 +104,12 @@ namespace hyprplane {
             SP<Hyprutils::Animation::SAnimationPropertyConfig> zoomCurve;
             // The tile the zoom goes to or from: where you are, or are going.
             std::optional<WorkspaceNumber> focus;
-            // The ring glides from ringFrom to ringTo as ringMove goes 0..1.
-            Rect                           ringFrom, ringTo;
+            // The ring glides from ringFrom to ringTo as ringMove, a plain
+            // clock, goes 0..1; corners of the tile's box, in layout space.
+            Corners                        ringFrom{}, ringTo{};
             PHLANIMVAR<float>              ringMove;
+            SP<Render::ITexture>           ringTexture;
+            std::string                    ringTextureKey;
             SP<Hyprutils::Animation::SAnimationPropertyConfig> ringCurve;
             std::vector<STile>             tiles;   // in the monitor's logical coordinates
             std::optional<WorkspaceNumber> current, selected;
@@ -159,9 +164,9 @@ namespace hyprplane {
             return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t};
         }
 
-        Rect ringNow() {
+        Corners ringNow() {
             const auto& s = state();
-            return mixRect(s.ringFrom, s.ringTo, s.ringMove ? std::clamp(double(s.ringMove->value()), 0.0, 1.0) : 1.0);
+            return jellyCorners(s.ringFrom, s.ringTo, s.ringMove ? s.ringMove->value() : 1.0);
         }
 
         void select(std::optional<WorkspaceNumber> id, bool glide = true) {
@@ -170,8 +175,8 @@ namespace hyprplane {
             if (!TILE)
                 return;
             s.selected = id;
-            s.ringFrom = glide ? ringNow() : TILE->tile.box;
-            s.ringTo   = TILE->tile.box;
+            s.ringFrom = glide ? ringNow() : cornersOf(TILE->tile.box);
+            s.ringTo   = cornersOf(TILE->tile.box);
             if (s.ringMove) {
                 s.ringMove->setValueAndWarp(glide ? 0.F : 1.F);
                 *s.ringMove = 1.F;
@@ -192,6 +197,8 @@ namespace hyprplane {
             s.focus.reset();
             s.icons.clear();
             s.titles.clear();
+            s.ringTexture.reset();
+            s.ringTextureKey.clear();
         }
 
         // Switches to a workspace on the overview's monitor at once: the
@@ -467,6 +474,86 @@ namespace hyprplane {
             s.drawingTile = false;
         }
 
+        // The ring, drawn by hand: Hyprland's borders are for upright boxes,
+        // and this one stretches. Its path is the corners pulled in by the
+        // radius, stroked with round joins: exact rounding at any shape.
+        void drawRing(Render::CRenderContext& ctx, const STile* focus, const Rect& screen, double zoom, double scale) {
+            auto&        s      = state();
+            const double OUTSET = RING_GAP + RING_WIDTH;
+            const double RADIUS = (ROUNDING * zoom + OUTSET) * scale; // outer, px
+            const double INNER  = RADIUS - RING_WIDTH * scale;
+
+            // The tile's corners where the zoom puts them, pushed out, in px.
+            const auto CORNERS = ringNow();
+            Corners    px{};
+            constexpr double SIGN[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+            for (size_t i = 0; i < 4; i++) {
+                auto p = CORNERS[i];
+                if (focus) {
+                    const auto Z = zoomed(Rect{p.x, p.y, 0, 0}, focus->tile.box, screen, zoom);
+                    p            = {Z.x, Z.y};
+                }
+                px[i] = {(p.x + SIGN[i][0] * OUTSET) * scale, (p.y + SIGN[i][1] * OUTSET) * scale};
+            }
+            double x0 = px[0].x, y0 = px[0].y, x1 = x0, y1 = y0;
+            for (const auto& p : px)
+                x0 = std::min(x0, p.x), y0 = std::min(y0, p.y), x1 = std::max(x1, p.x), y1 = std::max(y1, p.y);
+            x0 = std::floor(x0) - 2, y0 = std::floor(y0) - 2, x1 = std::ceil(x1) + 2, y1 = std::ceil(y1) + 2;
+            const int W = int(x1 - x0), H = int(y1 - y0);
+            if (W <= 4 || H <= 4 || W > 16384 || H > 16384)
+                return;
+
+            const auto ACCENT = accentColour();
+            std::string key   = std::to_string(W) + "x" + std::to_string(H) + "|" + std::to_string(int(RADIUS * 4)) + "|" + std::to_string(ACCENT.getAsHex());
+            for (const auto& p : px)
+                key += "|" + std::to_string(int(std::round((p.x - x0) * 4))) + "," + std::to_string(int(std::round((p.y - y0) * 4)));
+
+            if (key != s.ringTextureKey || !s.ringTexture) {
+                auto* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, W, H);
+                auto* cr      = cairo_create(surface);
+                cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+                // The corners pulled in by the radius, toward the middle.
+                const auto PATH = [&](double r) {
+                    cairo_new_path(cr);
+                    for (size_t i = 0; i < 4; i++) {
+                        const double X = px[i].x - x0 - SIGN[i][0] * r, Y = px[i].y - y0 - SIGN[i][1] * r;
+                        i == 0 ? cairo_move_to(cr, X, Y) : cairo_line_to(cr, X, Y);
+                    }
+                    cairo_close_path(cr);
+                };
+                // The whole rounded shape, then its inside taken out.
+                cairo_set_source_rgba(cr, ACCENT.r, ACCENT.g, ACCENT.b, ACCENT.a);
+                PATH(RADIUS);
+                cairo_set_line_width(cr, 2 * RADIUS);
+                cairo_stroke_preserve(cr);
+                cairo_fill(cr);
+                cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+                PATH(RADIUS);
+                cairo_set_line_width(cr, 2 * std::max(INNER, 0.0));
+                if (INNER > 0)
+                    cairo_stroke_preserve(cr);
+                // The inner edge sits RING_WIDTH in from the outer one.
+                cairo_new_path(cr);
+                for (size_t i = 0; i < 4; i++) {
+                    const double X = px[i].x - x0 - SIGN[i][0] * RADIUS, Y = px[i].y - y0 - SIGN[i][1] * RADIUS;
+                    i == 0 ? cairo_move_to(cr, X, Y) : cairo_line_to(cr, X, Y);
+                }
+                cairo_close_path(cr);
+                cairo_fill(cr);
+                cairo_surface_flush(surface);
+                s.ringTexture    = g_pHyprRenderer->createTexture(surface);
+                s.ringTextureKey = key;
+                cairo_destroy(cr);
+                cairo_surface_destroy(surface);
+            }
+
+            CTexPassElement::SRenderData data;
+            data.tex = s.ringTexture;
+            data.box = {x0, y0, double(W), double(H)};
+            data.a   = float(zoom * zoom);
+            ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(data)));
+        }
+
         void draw(Render::CRenderContext& ctx, const PHLMONITOR& monitor) {
             auto&      s        = state();
             auto*      renderer = g_pHyprRenderer.get();
@@ -543,22 +630,12 @@ namespace hyprplane {
                 border.box        = BOX;
                 border.grad1      = Config::CGradientValueData{STYLE.colour.modifyA(STYLE.colour.a * ZOOM)};
                 border.round      = ROUND;
-                border.borderSize = std::max(1, int(std::round(STYLE.width * SCALE)));
+                border.borderSize = STYLE.width; // logical: Hyprland scales it
                 ctx.m_pass.add(makeUnique<CBorderPassElement>(border));
             }
 
-            if (s.selected && tileOf(s.selected)) {
-                const Rect AT   = ringNow();
-                const Rect TILE = FOCUS ? zoomed(AT, FOCUS->tile.box, SCREEN, ZOOM) : AT;
-                const Rect RING{TILE.x - RING_GAP - RING_WIDTH, TILE.y - RING_GAP - RING_WIDTH, TILE.w + 2 * (RING_GAP + RING_WIDTH), TILE.h + 2 * (RING_GAP + RING_WIDTH)};
-                const auto ACCENT = accentColour();
-                CBorderPassElement::SBorderData ring;
-                ring.box        = pixels(RING, SCALE);
-                ring.grad1      = Config::CGradientValueData{ACCENT.modifyA(ACCENT.a * ZOOM * ZOOM)};
-                ring.round      = int(std::round((ROUNDING + RING_GAP + RING_WIDTH) * SCALE * ZOOM));
-                ring.borderSize = int(std::round(RING_WIDTH * SCALE));
-                ctx.m_pass.add(makeUnique<CBorderPassElement>(ring));
-            }
+            if (s.selected && tileOf(s.selected))
+                drawRing(ctx, FOCUS, SCREEN, ZOOM, SCALE);
         }
 
         bool isModifier(uint32_t key) {
@@ -631,7 +708,7 @@ namespace hyprplane {
         CURVE();
         s.reloaded                  = Event::bus()->m_events.config.reloaded.listen([] {
             Animation::mgr()->addBezierWithName(ZOOM_CURVE, {0.16, 1.0}, {0.3, 1.0});
-            Animation::mgr()->addBezierWithName(RING_CURVE, {0.25, 1.0}, {0.5, 1.0});
+            Animation::mgr()->addBezierWithName(RING_CURVE, {0.0, 0.0}, {1.0, 1.0});
         });
         s.zoomCurve                 = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
         s.zoomCurve->overridden     = true;
@@ -650,7 +727,7 @@ namespace hyprplane {
             damageAll();
         });
 
-        const auto RING = [] { Animation::mgr()->addBezierWithName(RING_CURVE, {0.25, 1.0}, {0.5, 1.0}); };
+        const auto RING = [] { Animation::mgr()->addBezierWithName(RING_CURVE, {0.0, 0.0}, {1.0, 1.0}); };
         RING();
         s.ringCurve                  = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
         s.ringCurve->overridden      = true;

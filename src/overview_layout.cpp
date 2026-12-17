@@ -123,4 +123,31 @@ namespace hyprplane {
         return {MIX(FAR.x, box.x), MIX(FAR.y, box.y), MIX(FAR.w, box.w), MIX(FAR.h, box.h)};
     }
 
+    Corners cornersOf(const Rect& box) {
+        return {Point2{box.x, box.y}, Point2{box.x + box.w, box.y}, Point2{box.x + box.w, box.y + box.h}, Point2{box.x, box.y + box.h}};
+    }
+
+    Corners jellyCorners(const Corners& from, const Corners& to, double clock) {
+        clock = std::clamp(clock, 0.0, 1.0);
+        auto centre = [](const Corners& c) {
+            return Point2{(c[0].x + c[1].x + c[2].x + c[3].x) / 4, (c[0].y + c[1].y + c[2].y + c[3].y) / 4};
+        };
+        const auto A = centre(from), B = centre(to);
+        const double MX = B.x - A.x, MY = B.y - A.y, ML = std::hypot(MX, MY);
+
+        Corners out{};
+        for (size_t i = 0; i < 4; i++) {
+            // How much this corner leads: +1 straight ahead, -1 straight behind.
+            double lead = 0;
+            const double CX = to[i].x - B.x, CY = to[i].y - B.y, CL = std::hypot(CX, CY);
+            if (ML > 1e-9 && CL > 1e-9)
+                lead = (CX * MX + CY * MY) / (CL * ML);
+            const double DURATION = JELLY_LEAD + (1 - JELLY_LEAD) * (1 - lead) / 2;
+            const double T        = std::min(clock / DURATION, 1.0);
+            const double E        = 1 - std::pow(1 - T, 3); // ease out
+            out[i]                = {from[i].x + (to[i].x - from[i].x) * E, from[i].y + (to[i].y - from[i].y) * E};
+        }
+        return out;
+    }
+
 }

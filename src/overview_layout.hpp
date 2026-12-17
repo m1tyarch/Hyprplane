@@ -7,6 +7,7 @@
 #include "grid.hpp"
 #include "navigate.hpp"
 
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -57,5 +58,17 @@ namespace hyprplane {
     // magnified so that `focus` covers `screen` (the workspace you are on,
     // its neighbours just past the edges), at 1 it is as laid out.
     Rect                           zoomed(const Rect& box, const Rect& focus, const Rect& screen, double zoom);
+
+    // A box as its four corners: top left, top right, bottom right, bottom left.
+    using Corners = std::array<Point2, 4>;
+    Corners                        cornersOf(const Rect& box);
+
+    // The selection's corners gliding from one box to another, a little
+    // like jelly: each corner on its own clock, those leading the way there
+    // first, those trailing up to the whole time later, so the shape
+    // stretches along the move and settles. `clock` runs 0..1 over the
+    // whole glide.
+    constexpr double               JELLY_LEAD = 0.55; // the leading corners' share of the time
+    Corners                        jellyCorners(const Corners& from, const Corners& to, double clock);
 
 }
