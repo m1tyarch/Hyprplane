@@ -239,7 +239,10 @@ namespace hyprplane {
                     // Another monitor's: back into this one's, and focus goes there.
                     (void)Config::Actions::changeWorkspace(std::to_string(*go));
             }
-            if (!tileOf(s.focus) || !s.zoom || !MONITOR) {
+            // Already in (a pinch can bring it all the way): assigning the
+            // goal it has would start no animation, and nothing would ever
+            // end the overview, which keeps swipes off while it lasts.
+            if (!tileOf(s.focus) || !s.zoom || !MONITOR || s.zoom->value() <= 0.004F) {
                 finish();
                 return;
             }
@@ -756,6 +759,11 @@ namespace hyprplane {
             [](SP<CEventLoopTimer> self, void*) {
                 if (!state().open)
                     return;
+                // A closing that is not moving would never end: end it.
+                if (state().closing && state().zoom && !state().zoom->isBeingAnimated()) {
+                    finish();
+                    return;
+                }
                 // Windows keep drawing; their tiles follow at this rate.
                 if (const auto MONITOR = state().monitor.lock())
                     g_pHyprRenderer->damageMonitor(MONITOR);
