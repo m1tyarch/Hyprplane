@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # The plane model has no Hyprland dependency and is tested on its own.
-add_library(hyprplane_grid STATIC src/grid.cpp src/glyph.cpp)
+add_library(hyprplane_grid STATIC src/grid.cpp src/glyph.cpp src/overview_layout.cpp)
 set_target_properties(hyprplane_grid PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 enable_testing()
@@ -21,6 +21,9 @@ add_test(NAME grid COMMAND grid_test)
 add_executable(glyph_test tests/glyph_test.cpp)
 target_link_libraries(glyph_test PRIVATE hyprplane_grid)
 add_test(NAME glyph COMMAND glyph_test)
+add_executable(overview_test tests/overview_test.cpp)
+target_link_libraries(overview_test PRIVATE hyprplane_grid)
+add_test(NAME overview COMMAND overview_test)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(hyprland_deps REQUIRED IMPORTED_TARGET
@@ -35,7 +38,7 @@ pkg_check_modules(hyprland_deps REQUIRED IMPORTED_TARGET
     cairo
 )
 
-add_library(hyprplane SHARED src/main.cpp src/swipe.cpp src/slide.cpp src/navigate.cpp src/glow.cpp src/hint.cpp src/workspaces.cpp src/debug.cpp)
+add_library(hyprplane SHARED src/main.cpp src/swipe.cpp src/slide.cpp src/navigate.cpp src/glow.cpp src/hint.cpp src/overview.cpp src/workspaces.cpp src/debug.cpp)
 target_link_libraries(hyprplane PRIVATE hyprplane_grid PkgConfig::hyprland_deps)
 target_compile_options(hyprplane PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-c++11-narrowing)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

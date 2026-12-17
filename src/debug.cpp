@@ -13,6 +13,7 @@
 
 #include "debug.hpp"
 #include "navigate.hpp"
+#include "overview.hpp"
 
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/event/EventBus.hpp>
@@ -78,6 +79,26 @@ namespace {
             return "ok";
         }
 
+        if (words.size() >= 2 && words[1] == "overview") {
+            hyprplane::overview::toggle();
+            return hyprplane::overview::isOpen() ? "open" : "closed";
+        }
+
+        if (words.size() >= 2 && words[1] == "tiles")
+            return hyprplane::overview::describe();
+
+        // A key as the overview would take it: an evdev code, e.g. 105 left, 28 enter, 1 esc.
+        if (words.size() >= 3 && words[1] == "press") {
+            hyprplane::overview::press(uint32_t(std::stoul(words[2])));
+            return hyprplane::overview::isOpen() ? "open" : "closed";
+        }
+
+        // A left click at a global point, as the overview would take it.
+        if (words.size() >= 4 && words[1] == "click") {
+            hyprplane::overview::clickAt({std::stod(words[2]), std::stod(words[3])});
+            return hyprplane::overview::isOpen() ? "open" : "closed";
+        }
+
         if (words.size() >= 2 && words[1] == "curve") {
             std::string out;
             for (const auto& workspace : State::Workspace::state()->workspaces()) {
@@ -87,7 +108,7 @@ namespace {
             return out;
         }
 
-        return "usage: hyprplane-swipe begin <fingers> | move <dx> <dy> [steps] | end | key <direction> | keyup | curve";
+        return "usage: hyprplane-swipe begin <fingers> | move <dx> <dy> [steps] | end | key <direction> | keyup | overview | press <keycode> | click <x> <y> | curve";
     }
 
 }

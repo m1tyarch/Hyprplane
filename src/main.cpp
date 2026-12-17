@@ -8,11 +8,13 @@
 //   hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" | "vertical" })
 //   hl.plugin.hyprplane.move("left" | "right" | "up" | "down")
 //   hl.plugin.hyprplane.move_window("left" | "right" | "up" | "down")
+//   hl.plugin.hyprplane.overview()   -- open or close the overview
 
 #include "debug.hpp"
 #include "glow.hpp"
 #include "hint.hpp"
 #include "navigate.hpp"
+#include "overview.hpp"
 #include "settings.hpp"
 #include "slide.hpp"
 #include "swipe.hpp"
@@ -117,6 +119,11 @@ namespace {
         return 0;
     }
 
+    int luaOverview(lua_State* L) {
+        hyprplane::overview::toggle();
+        return 0;
+    }
+
     int luaMoveFocus(lua_State* L) {
         return luaMove(L, false);
     }
@@ -150,10 +157,12 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "gesture", luaGesture);
     HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "move", luaMoveFocus);
     HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "move_window", luaMoveWindow);
+    HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "overview", luaOverview);
 
     hyprplane::registerDebugCommands(g_handle);
     hyprplane::glow::init();
     hyprplane::hint::init();
+    hyprplane::overview::init();
 
     // A reload empties Hyprland's gesture registry before the config runs again.
     static auto PRERELOAD = Event::bus()->m_events.config.preReload.listen([] {
@@ -169,6 +178,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
+    hyprplane::overview::shutdown();
     hyprplane::glow::shutdown();
     hyprplane::hint::shutdown();
     hyprplane::shutdown();

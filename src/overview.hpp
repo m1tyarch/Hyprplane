@@ -1,0 +1,40 @@
+#pragma once
+
+// The overview: on a shortcut, every workspace of the plane shown at once as
+// a matrix of small tiles with their windows in them, the external monitor's
+// row set apart above. On the monitor it opens on, the wallpaper behind is
+// dimmed; any other monitor shows just its wallpaper while it is open.
+//
+// Arrow keys move the selection, Enter goes there, Escape (or the shortcut
+// again) closes; a click on a tile goes there, a click elsewhere closes.
+
+#include "grid.hpp"
+
+#include <hyprutils/math/Vector2D.hpp>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+namespace hyprplane::overview {
+
+    void init();
+    void shutdown();
+
+    void toggle();
+    bool isOpen();
+
+    // True while a tile's windows are being drawn. Hyprland's render events
+    // fire again inside that; anything drawing on them should stay out.
+    bool drawingTile();
+
+    // For the synthetic input of debug builds: what a key press or a click
+    // at a global point would do.
+    void press(uint32_t keycode);
+    void clickAt(const Hyprutils::Math::Vector2D& global);
+
+    // The tiles, one per line: "row,col id x y w h" in the monitor's logical
+    // coordinates (id "-" for an empty cell).
+    std::string describe();
+
+}

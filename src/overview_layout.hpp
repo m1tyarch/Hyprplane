@@ -1,0 +1,56 @@
+#pragma once
+
+// The overview's layout: every workspace of the plane as a small tile in a
+// matrix of rows and columns, the external monitor's row set apart above.
+// Pure logic with no Hyprland dependency, so it can be tested on its own.
+
+#include "grid.hpp"
+#include "navigate.hpp"
+
+#include <optional>
+#include <vector>
+
+namespace hyprplane {
+
+    struct Size {
+        double w = 0, h = 0;
+    };
+
+    struct OverviewWorkspace {
+        WorkspaceNumber id  = 0;
+        int             row = 1;
+        int             col = 1;
+    };
+
+    struct OverviewInput {
+        Rect                           screen;   // where the overview is drawn
+        Size                           main;     // the monitor rows 1.. live on
+        std::optional<Size>            external; // the monitor row 0 lives on, if any
+        std::vector<OverviewWorkspace> workspaces;
+    };
+
+    struct OverviewTile {
+        WorkspaceNumber id     = 0; // meaningful only if exists
+        int             row    = 0;
+        int             col    = 0;
+        bool            exists = false;
+        Rect            box;
+    };
+
+    // Tiles for every cell of the matrix the existing workspaces span:
+    // columns 1..the rightmost one in any row, rows 1..the lowest, and row 0
+    // above with extra room if any workspace is there. Cells with no
+    // workspace get a tile too (exists = false), so the matrix keeps its
+    // shape. Each tile has its monitor's proportions; the whole is centred.
+    std::vector<OverviewTile>      layoutOverview(const OverviewInput& input);
+
+    // The existing workspace a step away from `from` on screen, or nothing.
+    std::optional<WorkspaceNumber> neighbourTile(const std::vector<OverviewTile>& tiles, WorkspaceNumber from, Direction direction);
+
+    // The existing workspace whose tile contains a point, or nothing.
+    struct Point2 {
+        double x = 0, y = 0;
+    };
+    std::optional<WorkspaceNumber> tileAt(const std::vector<OverviewTile>& tiles, Point2 at);
+
+}

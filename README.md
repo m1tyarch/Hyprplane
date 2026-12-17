@@ -31,6 +31,11 @@ below; let go and it slides on from where your fingers left it.
   arrow in the gap points to that monitor with a ring filling around it; once
   letting go would cross, the disc fills with your border accent, the arrow
   turns into a check and the disc gives a small pop (`cross_hint`)
+- an overview (`hl.plugin.hyprplane.overview()`, bind it to a key): every
+  workspace at once as a matrix of frosted tiles with their windows in them,
+  the external monitor's row set apart above, over the dimmed wallpaper;
+  other monitors show just their wallpaper meanwhile. Arrow keys and Enter, a
+  click or hover, Escape or the key again to close
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses
 
@@ -82,6 +87,7 @@ if hl.plugin.hyprplane then
     })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "horizontal" })
     hl.plugin.hyprplane.gesture({ fingers = 3, axis = "vertical" })
+    hl.bind("SUPER + TAB", function() hl.plugin.hyprplane.overview() end)
 
     hl.bind("SUPER + left", function() hl.plugin.hyprplane.move("left") end)
     hl.bind("SUPER + CTRL + left", function() hl.plugin.hyprplane.move_window("left") end)

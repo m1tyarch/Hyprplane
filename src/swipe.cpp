@@ -1,6 +1,7 @@
 #include "swipe.hpp"
 #include "glow.hpp"
 #include "hint.hpp"
+#include "overview.hpp"
 #include "settings.hpp"
 #include "slide.hpp"
 #include "workspaces.hpp"
@@ -105,7 +106,7 @@ namespace hyprplane {
         cancel();
         ITrackpadGesture::begin(e);
 
-        if (g_pSessionLockManager->isSessionLocked() || g_pUnifiedWorkspaceSwipe->isGestureInProgress())
+        if (g_pSessionLockManager->isSessionLocked() || g_pUnifiedWorkspaceSwipe->isGestureInProgress() || overview::isOpen())
             return;
 
         const auto MONITOR = Desktop::focusState()->monitor();
