@@ -3,6 +3,7 @@
 #include "icons.hpp"
 #include "overview_layout.hpp"
 #include "settings.hpp"
+#include "workspaces.hpp"
 
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/animation/AnimationManager.hpp>
@@ -25,6 +26,7 @@
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/state/WorkspaceState.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/desktop/state/GlobalWindowController.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/render/pass/TexPassElement.hpp>
 
@@ -64,6 +66,8 @@ namespace hyprplane {
         constexpr double RING_GAP = 5, RING_WIDTH = 3;
         constexpr const char* RING_CURVE = "hyprplaneOverviewRing";
         constexpr float       RING_SPEED = 1.5F;
+        // Two workspaces trading places: on the zoom's curve, quicker.
+        constexpr float       SWAP_SPEED = 2.6F;
 
         struct SBorderStyle {
             CHyprColor colour;
@@ -111,6 +115,11 @@ namespace hyprplane {
             SP<Render::ITexture>           ringTexture;
             std::string                    ringTextureKey;
             SP<Hyprutils::Animation::SAnimationPropertyConfig> ringCurve;
+            // Tiles gliding to new places (workspaces moved): from these
+            // boxes, by workspace, as swap goes 0..1.
+            std::unordered_map<WorkspaceNumber, Rect>          slideFrom;
+            PHLANIMVAR<float>                                  swap;
+            SP<Hyprutils::Animation::SAnimationPropertyConfig> swapCurve;
             std::vector<STile>             tiles;   // in the monitor's logical coordinates
             std::optional<WorkspaceNumber> current, selected;
             Vector2D                       laidOutFor; // the monitor size the tiles were laid out for
@@ -168,8 +177,22 @@ namespace hyprplane {
             return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t};
         }
 
+        // Where a tile is drawn: its place, or on the way there.
+        Rect drawnBox(const STile& t) {
+            const auto& s = state();
+            const double K = s.swap ? std::clamp(double(s.swap->value()), 0.0, 1.0) : 1.0;
+            if (K < 1.0)
+                if (const auto IT = s.slideFrom.find(t.tile.id); IT != s.slideFrom.end())
+                    return mixRect(IT->second, t.tile.box, K);
+            return t.tile.box;
+        }
+
         Corners ringNow() {
             const auto& s = state();
+            // The selected tile gliding to its new place: the ring goes with it.
+            if (s.swap && s.swap->value() < 1.F)
+                if (const auto* T = tileOf(s.selected))
+                    return cornersOf(drawnBox(*T));
             return jellyCorners(s.ringFrom, s.ringTo, s.ringMove ? s.ringMove->value() : 1.0);
         }
 
@@ -197,6 +220,7 @@ namespace hyprplane {
                 s.refresh->updateTimeout(std::nullopt);
             damageAll();
             s.tiles.clear();
+            s.slideFrom.clear();
             s.monitor.reset();
             s.focus.reset();
             s.icons.clear();
@@ -273,6 +297,9 @@ namespace hyprplane {
                 const auto CELL  = ID ? cellOf(*ID, SCHEME) : std::nullopt;
                 const auto OWNER = WS->m_monitor.lock();
                 if (!CELL || !OWNER)
+                    continue;
+                // Emptied and not on screen: on its way out (Hyprland drops it).
+                if (WS->getWindowCount() == 0 && OWNER->m_activeWorkspace != WS)
                     continue;
                 found.push_back({WS, OWNER, *CELL});
                 input.workspaces.push_back({.id = *ID, .row = CELL->row, .col = CELL->col});
@@ -601,7 +628,7 @@ namespace hyprplane {
                 // Empty cells keep their place in the grid, unseen.
                 if (!t.tile.exists)
                     continue;
-                const Rect TILE = FOCUS ? zoomed(t.tile.box, FOCUS->tile.box, SCREEN, ZOOM) : t.tile.box;
+                const Rect TILE = FOCUS ? zoomed(drawnBox(t), FOCUS->tile.box, SCREEN, ZOOM) : drawnBox(t);
                 // Off screen while zoomed in: nothing to draw.
                 if (TILE.x >= SCREEN.w || TILE.y >= SCREEN.h || TILE.x + TILE.w <= 0 || TILE.y + TILE.h <= 0)
                     continue;
@@ -671,9 +698,97 @@ namespace hyprplane {
                 select(NEXT);
         }
 
+        // The selected workspace one cell over, trading places with the
+        // workspace there: every window of each goes to the other, and you
+        // stay with the one you moved. Within its own monitor's rows.
+        void moveSelected(Direction direction) {
+            auto&       s    = state();
+            const auto* FROM = tileOf(s.selected);
+            if (!FROM)
+                return;
+            const auto A       = FROM->workspace.lock();
+            const auto OWNER   = FROM->owner.lock();
+            const auto MONITOR = s.monitor.lock();
+            if (!A || !OWNER || !MONITOR)
+                return;
+
+            const auto  AXIS     = direction == Direction::Left || direction == Direction::Right ? Axis::Horizontal : Axis::Vertical;
+            const int   STEP     = direction == Direction::Left || direction == Direction::Up ? -1 : +1;
+            const auto& SETTINGS = settings();
+            const auto  ID_A     = *s.selected;
+            const auto  ID_B     = neighbor(ID_A, AXIS, STEP, SETTINGS.scheme, SETTINGS.bounds);
+            const auto  CELL_A   = cellOf(ID_A, SETTINGS.scheme);
+            const auto  CELL_B   = ID_B ? cellOf(*ID_B, SETTINGS.scheme) : std::nullopt;
+            if (!CELL_A || !CELL_B || (CELL_A->row == 0) != (CELL_B->row == 0))
+                return;
+
+            auto B = findWorkspace(*ID_B, OWNER);
+            if (B && B->m_monitor.lock() != OWNER)
+                return;
+            if (!B)
+                B = State::Workspace::state()->create(targetOf(*ID_B, OWNER), OWNER);
+            if (!B)
+                return;
+
+            // Where everything is drawn now, to glide from.
+            std::unordered_map<WorkspaceNumber, Rect> from;
+            Rect                                      boxB = FROM->tile.box;
+            for (const auto& t : s.tiles) {
+                if (t.tile.exists)
+                    from[t.tile.id] = drawnBox(t);
+                if (t.tile.row == CELL_B->row && t.tile.col == CELL_B->col)
+                    boxB = t.tile.box;
+            }
+            const Rect BOX_A = from.contains(ID_A) ? from[ID_A] : FROM->tile.box;
+
+            std::vector<PHLWINDOW> ofA, ofB;
+            for (const auto& w : Desktop::windowState()->windows()) {
+                if (!w)
+                    continue;
+                if (w->m_workspace == A)
+                    ofA.push_back(w);
+                else if (w->m_workspace == B)
+                    ofB.push_back(w);
+            }
+            for (const auto& w : ofA)
+                Desktop::globalWindowController()->moveWindowToWorkspace(w, B);
+            for (const auto& w : ofB)
+                Desktop::globalWindowController()->moveWindowToWorkspace(w, A);
+
+            // The one on screen keeps its windows on screen.
+            if (OWNER->m_activeWorkspace == A)
+                switchNow(OWNER, B);
+            else if (OWNER->m_activeWorkspace == B)
+                switchNow(OWNER, A);
+            const auto TRADE = [&](std::optional<WorkspaceNumber>& id) {
+                if (id == ID_A)
+                    id = *ID_B;
+                else if (id == *ID_B)
+                    id = ID_A;
+            };
+            TRADE(s.current);
+            TRADE(s.focus);
+
+            layout(MONITOR);
+            from[*ID_B] = BOX_A;
+            from[ID_A]  = boxB;
+            s.slideFrom = std::move(from);
+            if (s.swap) {
+                s.swap->setValueAndWarp(0.F);
+                *s.swap = 1.F;
+            }
+            s.selected = *ID_B;
+            if (const auto* T = tileOf(s.selected)) {
+                s.ringFrom = s.ringTo = cornersOf(T->tile.box);
+                if (s.ringMove)
+                    s.ringMove->setValueAndWarp(1.F);
+            }
+            damageAll();
+        }
+
         // Handles a key while open. Returns whether it is swallowed: every
         // key but modifiers is, so nothing types into a window you cannot see.
-        bool onKey(uint32_t key, bool pressed) {
+        bool onKey(uint32_t key, bool pressed, bool ctrl = false) {
             // Zooming back in, it is as good as closed: keys go on as usual,
             // the shortcut included, which turns it round.
             if (isModifier(key) || !taking())
@@ -684,6 +799,15 @@ namespace hyprplane {
             if (!fullyOpen() && (key == KEY_ESC || key == KEY_TAB)) {
                 close(std::nullopt);
                 return true;
+            }
+            if (ctrl) {
+                switch (key) {
+                    case KEY_LEFT: moveSelected(Direction::Left); return true;
+                    case KEY_RIGHT: moveSelected(Direction::Right); return true;
+                    case KEY_UP: moveSelected(Direction::Up); return true;
+                    case KEY_DOWN: moveSelected(Direction::Down); return true;
+                    default: break;
+                }
             }
             switch (key) {
                 case KEY_LEFT: step(Direction::Left); break;
@@ -750,6 +874,18 @@ namespace hyprplane {
             if (const auto MONITOR = state().monitor.lock())
                 g_pHyprRenderer->damageMonitor(MONITOR);
         });
+        s.swapCurve                  = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
+        s.swapCurve->overridden      = true;
+        s.swapCurve->internalBezier  = ZOOM_CURVE;
+        s.swapCurve->internalSpeed   = SWAP_SPEED;
+        s.swapCurve->internalEnabled = 1;
+        s.swapCurve->pValues         = s.swapCurve;
+        Animation::mgr()->createAnimation(1.F, s.swap, s.swapCurve, AVARDAMAGE_NONE);
+        s.swap->setUpdateCallback([](auto) {
+            if (const auto MONITOR = state().monitor.lock())
+                g_pHyprRenderer->damageMonitor(MONITOR);
+        });
+
         s.zoom->setCallbackOnEnd(
             [](auto) {
                 if (state().closing)
@@ -788,7 +924,8 @@ namespace hyprplane {
         s.key = Event::bus()->m_events.input.keyboard.key.listen([](const IKeyboard::SKeyEvent& e, Event::SCallbackInfo& info) {
             if (!state().open)
                 return;
-            if (onKey(e.keycode, e.state == WL_KEYBOARD_KEY_STATE_PRESSED))
+            const bool CTRL = (uint32_t(g_pInputManager->getModsFromAllKBs()) & uint32_t(Input::HL_MODIFIER_CTRL)) != 0;
+            if (onKey(e.keycode, e.state == WL_KEYBOARD_KEY_STATE_PRESSED, CTRL))
                 info.cancelled = true;
         });
 
@@ -824,7 +961,7 @@ namespace hyprplane {
         s.move.reset();
         s.monitorRemoved.reset();
         s.reloaded.reset();
-        for (auto* var : {&s.zoom, &s.ringMove}) {
+        for (auto* var : {&s.zoom, &s.ringMove, &s.swap}) {
             if (*var) {
                 (*var)->resetAllCallbacks();
                 var->reset();
@@ -912,11 +1049,11 @@ namespace hyprplane {
         return state().drawingTile;
     }
 
-    void overview::press(uint32_t keycode) {
+    void overview::press(uint32_t keycode, bool ctrl) {
         if (!state().open)
             return;
-        onKey(keycode, true);
-        onKey(keycode, false);
+        onKey(keycode, true, ctrl);
+        onKey(keycode, false, ctrl);
     }
 
     std::string overview::describe() {

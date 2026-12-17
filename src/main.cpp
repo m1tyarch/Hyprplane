@@ -27,6 +27,7 @@
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/managers/input/trackpad/TrackpadGestures.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
+#include <hyprland/src/desktop/state/FocusState.hpp>
 
 #include <lua.h>
 
@@ -131,6 +132,20 @@ namespace {
         return 0;
     }
 
+    // kick("up"): the focused monitor's workspace gets the kick a swipe
+    // crossing that way gives; for the config's own monitor switching.
+    int luaKick(lua_State* L) {
+        namespace Internal = Config::Lua::Bindings::Internal;
+        const char* NAME      = lua_isstring(L, 1) ? lua_tostring(L, 1) : nullptr;
+        const auto  DIRECTION = NAME ? hyprplane::directionFrom(NAME) : std::nullopt;
+        if (!DIRECTION)
+            return Internal::configError(L, "hyprplane.kick: expected \"left\", \"right\", \"up\" or \"down\"");
+        using enum hyprplane::Direction;
+        const Vector2D WAY = *DIRECTION == Left ? Vector2D{-1.0, 0.0} : *DIRECTION == Right ? Vector2D{1.0, 0.0} : *DIRECTION == Up ? Vector2D{0.0, -1.0} : Vector2D{0.0, 1.0};
+        hyprplane::kick::give(Desktop::focusState()->monitor(), WAY);
+        return 0;
+    }
+
     int luaOverview(lua_State* L) {
         hyprplane::overview::toggle();
         return 0;
@@ -170,6 +185,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "move", luaMoveFocus);
     HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "move_window", luaMoveWindow);
     HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "overview", luaOverview);
+    HyprlandAPI::addLuaFunction(g_handle, "hyprplane", "kick", luaKick);
 
     hyprplane::registerDebugCommands(g_handle);
     hyprplane::glow::init();

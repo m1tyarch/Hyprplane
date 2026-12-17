@@ -30,7 +30,11 @@ below; let go and it slides on from where your fingers left it.
   takes; the workspace springs back like at any dead end. While you pull, an
   arrow in the gap points to that monitor with a ring filling around it; once
   letting go would cross, the disc fills with your border accent, the arrow
-  turns into a check and the disc gives a small pop (`cross_hint`)
+  turns into a check and the disc gives a small pop (`cross_hint`). On
+  letting go the workspace you land on gives a short kick the way you went,
+  so you see where you are; `hl.plugin.hyprplane.kick("up")` gives the same
+  kick from your own config (e.g. after a key switches monitors). A key or
+  wheel step into a dead end nudges the workspace and springs it back
 - an overview (`hl.plugin.hyprplane.overview()`, bind it to a key): every
   workspace at once as a matrix of frosted tiles, each window in them a card
   with its app's icon (from the GTK icon theme) and title,
@@ -39,7 +43,9 @@ below; let go and it slides on from where your fingers left it.
   workspace you are on and back into the one you pick. A pinch
   (`gesture({ fingers = 4, axis = "pinch" })`) drives that zoom 1:1: fingers
   together to open, apart to go into the selected workspace. Arrow keys and Enter, a
-  click or hover, Escape or the key again to close
+  click or hover, Escape or the key again to close. Ctrl+arrows move the
+  selected workspace one cell over, trading places (all windows) with the
+  one there, the tiles gliding to their new places
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses
 

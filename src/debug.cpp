@@ -102,9 +102,9 @@ namespace {
         if (words.size() >= 2 && words[1] == "tiles")
             return hyprplane::overview::describe();
 
-        // A key as the overview would take it: an evdev code, e.g. 105 left, 28 enter, 1 esc.
+        // A key as the overview would take it: an evdev code, e.g. 105 left, 28 enter, 1 esc; "ctrl" after it holds Ctrl.
         if (words.size() >= 3 && words[1] == "press") {
-            hyprplane::overview::press(uint32_t(std::stoul(words[2])));
+            hyprplane::overview::press(uint32_t(std::stoul(words[2])), words.size() >= 4 && words[3] == "ctrl");
             return hyprplane::overview::isOpen() ? "open" : "closed";
         }
 

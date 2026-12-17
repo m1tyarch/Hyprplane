@@ -1,5 +1,6 @@
 #include "navigate.hpp"
 #include "glow.hpp"
+#include "kick.hpp"
 #include "settings.hpp"
 #include "slide.hpp"
 #include "workspaces.hpp"
@@ -10,6 +11,8 @@
 #include <hyprland/src/desktop/state/FocusState.hpp>
 
 #include <string>
+
+using Hyprutils::Math::Vector2D;
 
 namespace hyprplane {
 
@@ -47,6 +50,9 @@ namespace hyprplane {
         const auto  TARGET   = travel(*ID, AXIS, STEP, occupancyOf(MONITOR), carryWindow, SETTINGS.scheme, SETTINGS.bounds);
         if (!TARGET) {
             glow::press(MONITOR, edgeOf(AXIS, STEP));
+            // The workspace gives toward where it could not go, and comes back.
+            const auto WAY = AXIS == Axis::Horizontal ? Vector2D{double(STEP), 0.0} : Vector2D{0.0, double(STEP)};
+            kick::give(MONITOR, WAY * -1, kick::BUMP);
             return;
         }
 

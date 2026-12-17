@@ -5,7 +5,8 @@
 // row set apart above. On the monitor it opens on, the wallpaper behind is
 // dimmed; any other monitor shows just its wallpaper while it is open.
 //
-// Arrow keys move the selection, Enter goes there, Escape (or the shortcut
+// Arrow keys move the selection; Ctrl+arrows move the selected workspace,
+// trading places with the one there (all their windows). Enter goes there, Escape (or the shortcut
 // again) closes; a click on a tile goes there, a click elsewhere closes.
 
 #include "grid.hpp"
@@ -38,7 +39,7 @@ namespace hyprplane::overview {
 
     // For the synthetic input of debug builds: what a key press or a click
     // at a global point would do.
-    void press(uint32_t keycode);
+    void press(uint32_t keycode, bool ctrl = false);
     void clickAt(const Hyprutils::Math::Vector2D& global);
 
     // The tiles, one per line: "row,col id x y w h" in the monitor's logical

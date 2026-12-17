@@ -16,13 +16,16 @@ namespace hyprplane {
 
     namespace {
 
-        constexpr double AMPLITUDE = 34; // logical px at the peak
-        constexpr auto   FRAME     = std::chrono::milliseconds(7);
+        constexpr auto FRAME = std::chrono::milliseconds(7);
+        // The same kick again this soon (a wheel ticking against the edge)
+        // lets the one under way go on rather than start it over.
+        constexpr double REPEAT = 0.15;
 
         struct SState {
             PHLWORKSPACEREF                       workspace;
             PHLMONITORREF                         monitor;
             Vector2D                              direction;
+            double                                amplitude = 0;
             std::chrono::steady_clock::time_point start;
             SP<CEventLoopTimer>                   timer;
         };
@@ -59,7 +62,7 @@ namespace hyprplane {
                 stop();
                 return;
             }
-            WS->m_renderOffset->setValueAndWarp(s.direction * (AMPLITUDE * kickAt(T)));
+            WS->m_renderOffset->setValueAndWarp(s.direction * (s.amplitude * kickAt(T)));
             g_pHyprRenderer->damageMonitor(MONITOR);
             self->updateTimeout(FRAME);
         }
@@ -81,14 +84,18 @@ namespace hyprplane {
         }
     }
 
-    void kick::give(const PHLMONITOR& monitor, Vector2D direction) {
+    void kick::give(const PHLMONITOR& monitor, Vector2D direction, double amplitude) {
         auto& s = state();
         if (!s.timer || !monitor || !monitor->m_activeWorkspace)
             return;
         // Busy sliding (Hyprland's own animation): leave it be.
         if (monitor->m_activeWorkspace->m_renderOffset->isBeingAnimated())
             return;
+        const double SINCE = std::chrono::duration<double>(std::chrono::steady_clock::now() - s.start).count();
+        if (s.workspace.lock() == monitor->m_activeWorkspace && s.direction == direction && SINCE < REPEAT)
+            return;
         stop();
+        s.amplitude = amplitude;
         s.workspace = monitor->m_activeWorkspace;
         s.monitor   = monitor;
         s.direction = direction;

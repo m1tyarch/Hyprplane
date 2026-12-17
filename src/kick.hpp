@@ -12,7 +12,11 @@ namespace hyprplane::kick {
     void init();
     void shutdown();
 
-    // `direction`: a unit vector on screen, the way the swipe went.
-    void give(const PHLMONITOR& monitor, Hyprutils::Math::Vector2D direction);
+    // At a dead end, a smaller one: the workspace gives toward where it
+    // could not go and comes back.
+    inline constexpr double FULL = 34, BUMP = 18; // logical px at the peak
+
+    // `direction`: a unit vector on screen, the way the workspace moves.
+    void give(const PHLMONITOR& monitor, Hyprutils::Math::Vector2D direction, double amplitude = FULL);
 
 }
