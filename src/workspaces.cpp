@@ -2,6 +2,7 @@
 
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/state/WorkspaceState.hpp>
 
 #include <string>
@@ -32,6 +33,26 @@ namespace hyprplane {
         if (const auto ACTIVE = monitor->m_activeWorkspace)
             occupancy.originHasWindows = ACTIVE->getWindowCount() > 0;
         return occupancy;
+    }
+
+    PHLMONITOR monitorBeyond(const PHLMONITOR& monitor, Axis axis, int step) {
+        if (!monitor)
+            return nullptr;
+        const auto RECT = [](const PHLMONITOR& m) {
+            const auto BOX = m->logicalBox();
+            return Rect{BOX.x, BOX.y, BOX.w, BOX.h};
+        };
+
+        std::vector<PHLMONITOR> candidates;
+        std::vector<Rect>       rects;
+        for (const auto& m : State::monitorState()->monitors()) {
+            if (m && m != monitor && m->m_enabled) {
+                candidates.push_back(m);
+                rects.push_back(RECT(m));
+            }
+        }
+        const auto INDEX = adjacentRect(RECT(monitor), rects, axis, step);
+        return INDEX ? candidates[*INDEX] : nullptr;
     }
 
 }

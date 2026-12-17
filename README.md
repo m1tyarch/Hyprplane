@@ -25,6 +25,9 @@ below; let go and it slides on from where your fingers left it.
   as a short pulse for a wheel step. The glow shows on an empty workspace,
   where the rubber band does not: the wallpaper never moves.
 - a separate row for an external monitor
+- a swipe off the edge of the plane toward another monitor (one whose edge
+  touches this one's) moves focus there, as hard a swipe as a workspace move
+  takes; the workspace springs back like at any dead end
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses
 
@@ -34,7 +37,7 @@ Built for and tested with Hyprland 0.57.2 and its Lua config.
 
 | Row | Workspaces | Notes |
 | --- | --- | --- |
-| 0 | 1001, 1002, ... | external monitor; horizontal only |
+| 0 | 1001, 1002, ... | external monitor; horizontal only (vertical swipes cross to the other monitor) |
 | 1 | 1, 2, ... | |
 | 2 | 101, 102, ... | |
 | N | (N − 1) × 100 + column | |

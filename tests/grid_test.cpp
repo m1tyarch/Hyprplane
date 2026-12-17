@@ -121,6 +121,34 @@ static void testGrowth() {
     CHECK(travel(102, Axis::Vertical, +1, Occupancy{}, false, {}, open) == 202);
 }
 
+static void testAdjacentRect() {
+    // The user's setup: laptop at 0,0, external monitor right above it.
+    const Rect LAPTOP{0, 0, 1920, 1080};
+    const Rect ABOVE{0, -1080, 1920, 1080};
+    const std::vector<Rect> BOTH{LAPTOP, ABOVE};
+
+    CHECK(adjacentRect(LAPTOP, BOTH, Axis::Vertical, -1) == std::optional<size_t>{1});
+    CHECK(adjacentRect(ABOVE, BOTH, Axis::Vertical, +1) == std::optional<size_t>{0});
+    CHECK(!adjacentRect(LAPTOP, BOTH, Axis::Vertical, +1));
+    CHECK(!adjacentRect(ABOVE, BOTH, Axis::Vertical, -1));
+    CHECK(!adjacentRect(LAPTOP, BOTH, Axis::Horizontal, -1));
+    CHECK(!adjacentRect(LAPTOP, BOTH, Axis::Horizontal, +1));
+
+    // Side by side, a smaller one offset down; sizes may differ.
+    const Rect RIGHT{1920, 300, 1280, 720};
+    CHECK(adjacentRect(LAPTOP, {LAPTOP, RIGHT}, Axis::Horizontal, +1) == std::optional<size_t>{1});
+    CHECK(adjacentRect(RIGHT, {LAPTOP, RIGHT}, Axis::Horizontal, -1) == std::optional<size_t>{0});
+
+    // Touching only at a corner is not a neighbour.
+    const Rect CORNER{1920, -1080, 1920, 1080};
+    CHECK(!adjacentRect(LAPTOP, {LAPTOP, CORNER}, Axis::Vertical, -1));
+    CHECK(!adjacentRect(LAPTOP, {LAPTOP, CORNER}, Axis::Horizontal, +1));
+
+    // A gap of a pixel from rounding still counts.
+    const Rect NEARLY{0, -1081, 1920, 1080};
+    CHECK(adjacentRect(LAPTOP, {LAPTOP, NEARLY}, Axis::Vertical, -1) == std::optional<size_t>{1});
+}
+
 int main() {
     testCellOf();
     testRoundTrip();
@@ -129,6 +157,7 @@ int main() {
     testNotACell();
     testCustomScheme();
     testGrowth();
+    testAdjacentRect();
 
     if (g_failures) {
         std::printf("%d check(s) failed\n", g_failures);

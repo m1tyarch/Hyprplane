@@ -52,6 +52,10 @@ namespace hyprplane {
         PHLMONITORREF                  m_monitor;
         std::optional<WorkspaceNumber> m_previousId;
         std::optional<WorkspaceNumber> m_nextId;
+        // At the edge of the plane, the monitor beyond it, if any: a swipe
+        // that would commit there moves focus to that monitor instead.
+        PHLMONITORREF                  m_previousMonitor;
+        PHLMONITORREF                  m_nextMonitor;
 
         double                         m_delta            = 0;
         int                            m_initialDirection = 0;

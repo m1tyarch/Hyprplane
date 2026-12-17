@@ -6,6 +6,7 @@
 
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
+#include <hyprland/src/config/shared/actions/ConfigActions.hpp>
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
@@ -73,6 +74,8 @@ namespace hyprplane {
         m_monitor.reset();
         m_previousId.reset();
         m_nextId.reset();
+        m_previousMonitor.reset();
+        m_nextMonitor.reset();
         m_delta            = 0;
         m_initialDirection = 0;
         m_averageSpeed     = 0;
@@ -116,6 +119,13 @@ namespace hyprplane {
         const auto  OCCUPANCY = occupancyOf(MONITOR);
         m_previousId          = travel(*ID, m_axis, -1, OCCUPANCY, false, SETTINGS.scheme, SETTINGS.bounds);
         m_nextId              = travel(*ID, m_axis, +1, OCCUPANCY, false, SETTINGS.scheme, SETTINGS.bounds);
+
+        // Past the edge of the plane (not just a growth limit) may lie another
+        // monitor, as the external one above the laptop.
+        if (!neighbor(*ID, m_axis, -1, SETTINGS.scheme, SETTINGS.bounds))
+            m_previousMonitor = monitorBeyond(MONITOR, m_axis, -1);
+        if (!neighbor(*ID, m_axis, +1, SETTINGS.scheme, SETTINGS.bounds))
+            m_nextMonitor = monitorBeyond(MONITOR, m_axis, +1);
 
         m_active  = true;
         m_origin  = ORIGIN;
@@ -226,8 +236,16 @@ namespace hyprplane {
                 slideTo(neighbor, SIDE, true);
             slideTo(ORIGIN, Vector2D{}, true);
             g_pHyprRenderer->damageMonitor(MONITOR);
+
+            // A swipe off the edge of the plane, hard enough to have committed,
+            // toward another monitor: go there, as the arrow keys do.
+            const auto BEYOND = (m_delta < 0 ? m_previousMonitor : m_nextMonitor).lock();
+            const bool CROSS  = !TOWARD_ID && BEYOND && BEYOND->m_enabled && std::abs(m_delta) >= 2 && (FAR_ENOUGH || FAST_ENOUGH);
+
             letGoAll();
             reset();
+            if (CROSS)
+                (void)Config::Actions::focusMonitor(BEYOND);
             return;
         }
 

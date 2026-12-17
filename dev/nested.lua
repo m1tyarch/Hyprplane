@@ -1,6 +1,10 @@
 -- Config for a nested Hyprland session used to test hyprplane.
 -- Run via dev/nested.sh, never as the main session config.
 
+hl.monitor({ output = "WAYLAND-1", mode = "1280x720", position = "0x0", scale = 1 })
+-- A second output, right above the first like an external monitor over a
+-- laptop, for crossing between monitors: hyprctl -i <instance> output create wayland
+hl.monitor({ output = "WAYLAND-2", mode = "1280x720", position = "auto-up", scale = 1 })
 hl.monitor({ output = "", mode = "1280x720", position = "auto", scale = 1 })
 
 hl.config({

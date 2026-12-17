@@ -20,4 +20,8 @@ namespace hyprplane {
     // The numbered workspaces on a monitor, and whether its active one has windows.
     Occupancy                 occupancyOf(const PHLMONITOR& monitor);
 
+    // The monitor right next to this one along an axis (step -1 is up or
+    // left, +1 down or right), if there is one.
+    PHLMONITOR                monitorBeyond(const PHLMONITOR& monitor, Axis axis, int step);
+
 }

@@ -67,4 +67,15 @@ namespace hyprplane {
     std::optional<WorkspaceNumber> travel(WorkspaceNumber from, Axis axis, int step, const Occupancy& occupancy, bool carryingWindow, const Scheme& scheme = {},
                                           const Bounds& bounds = {});
 
+    // A monitor's place in the global layout.
+    struct Rect {
+        double x = 0, y = 0, w = 0, h = 0;
+    };
+
+    // Which of `others` sits right next to `from` along an axis (step -1 is
+    // up or left, +1 down or right): its near edge touches from's far edge,
+    // within a pixel, and they overlap along the other axis. `from` itself
+    // may be in the list.
+    std::optional<size_t> adjacentRect(const Rect& from, const std::vector<Rect>& others, Axis axis, int step);
+
 }

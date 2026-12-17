@@ -1,6 +1,7 @@
 #include "grid.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace hyprplane {
 
@@ -61,6 +62,24 @@ namespace hyprplane {
         // From an empty workspace, only to one with windows.
         if (std::ranges::find(occupancy.occupied, *target) != occupancy.occupied.end())
             return target;
+        return std::nullopt;
+    }
+
+    std::optional<size_t> adjacentRect(const Rect& from, const std::vector<Rect>& others, Axis axis, int step) {
+        constexpr double TOLERANCE = 1.0;
+        const bool       VERTICAL  = axis == Axis::Vertical;
+
+        for (size_t i = 0; i < others.size(); i++) {
+            const auto& o = others[i];
+            const double FROM_EDGE  = VERTICAL ? (step < 0 ? from.y : from.y + from.h) : (step < 0 ? from.x : from.x + from.w);
+            const double OTHER_EDGE = VERTICAL ? (step < 0 ? o.y + o.h : o.y) : (step < 0 ? o.x + o.w : o.x);
+            if (std::abs(FROM_EDGE - OTHER_EDGE) > TOLERANCE)
+                continue;
+
+            const double OVERLAP = VERTICAL ? std::min(from.x + from.w, o.x + o.w) - std::max(from.x, o.x) : std::min(from.y + from.h, o.y + o.h) - std::max(from.y, o.y);
+            if (OVERLAP > TOLERANCE)
+                return i;
+        }
         return std::nullopt;
     }
 
