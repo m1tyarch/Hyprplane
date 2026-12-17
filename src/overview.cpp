@@ -857,16 +857,21 @@ namespace hyprplane {
             }
             const auto& SCHEME = settings().scheme;
             const auto  CELL   = cellOf(ID, SCHEME);
-            if (!gone || !owner || !CELL)
+            // Gone already is fine: Hyprland drops a workspace off screen as
+            // soon as its last window closes.
+            if (!owner || !CELL) {
+                layout(MONITOR);
+                damageAll();
                 return;
-            const bool WAS_ACTIVE = owner->m_activeWorkspace == gone;
+            }
+            const bool WAS_ACTIVE = gone && owner->m_activeWorkspace == gone;
 
             // Closed for good: the rest of its row closes up, each workspace
             // one column left. Still a window there (one asking to save
             // first): the cell stays, hidden, so nothing mixes with it.
             std::vector<std::pair<WorkspaceNumber, WorkspaceNumber>> moved; // old, new
             PHLWORKSPACE                                             activeNow;
-            if (gone->getWindowCount() == 0) {
+            if (!gone || gone->getWindowCount() == 0) {
                 std::vector<const STile*> after;
                 for (const auto& t : s.tiles)
                     if (t.tile.exists && t.tile.row == CELL->row && t.tile.col > CELL->col && t.owner.lock() == owner)
