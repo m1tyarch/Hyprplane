@@ -132,7 +132,16 @@ static void testLightColour() {
     CHECK(!isLight(0.2, 0.3, 0.9)); // saturated blue is not
 }
 
+static void testKick() {
+    CHECK(kickAt(0) == 0);
+    CHECK(std::abs(kickAt(KICK_PEAK) - 1) < 1e-9);         // the peak
+    CHECK(kickAt(KICK_PEAK / 2) < 1 && kickAt(KICK_PEAK / 2) > 0.5); // quick out
+    CHECK(kickAt(KICK_PEAK * 3) < 0.5);                     // springs back
+    CHECK(kickAt(KICK_LENGTH) < 0.02);                      // all but gone
+}
+
 int main() {
+    testKick();
     testArrowPointsTheWay();
     testCheckIsUprightWhateverTheDirection();
     testMorphIsContinuousAndContained();

@@ -126,4 +126,11 @@ namespace hyprplane {
         return smoothstep(0.0, 0.25, progress);
     }
 
+    double kickAt(double seconds) {
+        if (seconds <= 0)
+            return 0;
+        const double U = seconds / KICK_PEAK;
+        return U * std::exp(1 - U);
+    }
+
 }

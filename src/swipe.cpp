@@ -1,4 +1,5 @@
 #include "swipe.hpp"
+#include "kick.hpp"
 #include "glow.hpp"
 #include "hint.hpp"
 #include "overview.hpp"
@@ -257,8 +258,14 @@ namespace hyprplane {
 
             letGoAll();
             reset();
-            if (CROSS)
+            if (CROSS) {
                 (void)Config::Actions::focusMonitor(BEYOND);
+                // The swipe's impulse, handed on: from this monitor toward that one.
+                const auto WAY = (BEYOND->m_position + BEYOND->m_size / 2) - (MONITOR->m_position + MONITOR->m_size / 2);
+                const auto LEN = std::hypot(WAY.x, WAY.y);
+                if (LEN > 0)
+                    kick::give(BEYOND, WAY / LEN);
+            }
             return;
         }
 

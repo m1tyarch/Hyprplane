@@ -17,6 +17,7 @@
 #include "navigate.hpp"
 #include "overview.hpp"
 #include "pinch.hpp"
+#include "kick.hpp"
 #include "settings.hpp"
 #include "slide.hpp"
 #include "swipe.hpp"
@@ -174,6 +175,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     hyprplane::glow::init();
     hyprplane::hint::init();
     hyprplane::overview::init();
+    hyprplane::kick::init();
 
     // A reload empties Hyprland's gesture registry before the config runs again.
     static auto PRERELOAD = Event::bus()->m_events.config.preReload.listen([] {
@@ -189,6 +191,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
+    hyprplane::kick::shutdown();
     hyprplane::overview::shutdown();
     hyprplane::glow::shutdown();
     hyprplane::hint::shutdown();

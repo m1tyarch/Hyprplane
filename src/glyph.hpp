@@ -36,6 +36,13 @@ namespace hyprplane {
     inline constexpr double POP_PEAK = 1.10;
     double popScale(double t);
 
+    // A kick and its spring back, for the workspace arrived at on another
+    // monitor: 0 at the start, 1 at KICK_PEAK seconds, then dying away
+    // (t/p * e^(1 - t/p)), next to nothing by KICK_LENGTH.
+    inline constexpr double KICK_PEAK   = 0.055;
+    inline constexpr double KICK_LENGTH = 0.42;
+    double kickAt(double seconds);
+
     // Whether a colour is light enough that a glyph on it should be dark.
     bool   isLight(double r, double g, double b);
 
