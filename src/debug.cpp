@@ -15,6 +15,7 @@
 #include "debug.hpp"
 #include "navigate.hpp"
 #include "overview.hpp"
+#include "rehome.hpp"
 
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/event/EventBus.hpp>
@@ -106,6 +107,12 @@ namespace {
         if (words.size() >= 3 && words[1] == "press") {
             hyprplane::overview::press(uint32_t(std::stoul(words[2])), words.size() >= 4 && words[3] == "ctrl");
             return hyprplane::overview::isOpen() ? "open" : "closed";
+        }
+
+        // What unplugging the external monitor does to its row's windows.
+        if (words.size() >= 2 && words[1] == "rehome") {
+            hyprplane::rehome::now();
+            return "ok";
         }
 
         // A left click at a global point, as the overview would take it.

@@ -71,6 +71,13 @@ namespace hyprplane {
     // moves never enter or leave it.
     std::optional<WorkspaceNumber> neighbor(WorkspaceNumber id, Axis axis, int step, const Scheme& scheme = {}, const Bounds& bounds = {});
 
+    // Where the workspaces of an external monitor's row go when it is
+    // unplugged: for each of `homeless` (row 0, in order), the first column
+    // of row 1 from the left that is not `taken` and not given out already,
+    // so the row stays without gaps. Nothing for one past the bounds.
+    std::vector<std::optional<WorkspaceNumber>> rowOneHomes(const std::vector<WorkspaceNumber>& homeless, const std::vector<WorkspaceNumber>& taken, const Scheme& scheme = {},
+                                                            const Bounds& bounds = {});
+
     // Where a move from a workspace may go: neighbor(), further limited by
     // Bounds::growOneStep. A window being carried along may go anywhere within
     // the bounds.

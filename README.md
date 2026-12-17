@@ -24,7 +24,9 @@ below; let go and it slides on from where your fingers left it.
   in your border accent colour, as hard as you pull, while a key is held, or
   as a short pulse for a wheel step. The glow shows on an empty workspace,
   where the rubber band does not: the wallpaper never moves.
-- a separate row for an external monitor
+- a separate row for an external monitor; when that monitor is unplugged,
+  its row's windows move into free workspaces of row 1 (from the left), so
+  nothing is left where you cannot reach it
 - a swipe off the edge of the plane toward another monitor (one whose edge
   touches this one's) moves focus there, as hard a swipe as a workspace move
   takes; the workspace springs back like at any dead end. While you pull, an

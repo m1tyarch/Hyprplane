@@ -89,4 +89,23 @@ namespace hyprplane {
         return step < 0 ? Edge::Top : Edge::Bottom;
     }
 
+    std::vector<std::optional<WorkspaceNumber>> rowOneHomes(const std::vector<WorkspaceNumber>& homeless, const std::vector<WorkspaceNumber>& taken, const Scheme& scheme,
+                                                       const Bounds& bounds) {
+        std::vector<WorkspaceNumber>                used = taken;
+        std::vector<std::optional<WorkspaceNumber>> out;
+        int                                         col = 1;
+        for (size_t i = 0; i < homeless.size(); i++) {
+            while (col <= bounds.maxCols && std::ranges::find(used, idOf({.row = 1, .col = col}, scheme)) != used.end())
+                col++;
+            if (col > bounds.maxCols) {
+                out.emplace_back(std::nullopt);
+                continue;
+            }
+            const auto ID = idOf({.row = 1, .col = col}, scheme);
+            used.push_back(ID);
+            out.emplace_back(ID);
+        }
+        return out;
+    }
+
 }

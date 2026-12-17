@@ -149,7 +149,21 @@ static void testAdjacentRect() {
     CHECK(adjacentRect(LAPTOP, {LAPTOP, NEARLY}, Axis::Vertical, -1) == std::optional<size_t>{1});
 }
 
+static void testRehome() {
+    // Columns 1 and 3 taken: the first goes to 2, the next to 4.
+    const auto A = rowOneHomes({1001, 1002}, {1, 3});
+    CHECK(A.size() == 2 && A[0] == 2 && A[1] == 4);
+    // Nothing taken: from column 1.
+    CHECK(rowOneHomes({1005}, {})[0] == 1);
+    // A full row: nowhere.
+    std::vector<WorkspaceNumber> full;
+    for (int c = 1; c <= Bounds{}.maxCols; c++)
+        full.push_back(c);
+    CHECK(!rowOneHomes({1001}, full)[0]);
+}
+
 int main() {
+    testRehome();
     testCellOf();
     testRoundTrip();
     testHorizontal();
