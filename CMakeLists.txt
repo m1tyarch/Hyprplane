@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # The plane model has no Hyprland dependency and is tested on its own.
-add_library(hyprplane_grid STATIC src/grid.cpp src/glyph.cpp src/overview_layout.cpp)
+add_library(hyprplane_grid STATIC src/grid.cpp src/glyph.cpp src/overview_layout.cpp src/icons.cpp)
 set_target_properties(hyprplane_grid PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 enable_testing()
@@ -24,6 +24,9 @@ add_test(NAME glyph COMMAND glyph_test)
 add_executable(overview_test tests/overview_test.cpp)
 target_link_libraries(overview_test PRIVATE hyprplane_grid)
 add_test(NAME overview COMMAND overview_test)
+add_executable(icons_test tests/icons_test.cpp)
+target_link_libraries(icons_test PRIVATE hyprplane_grid)
+add_test(NAME icons COMMAND icons_test)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(hyprland_deps REQUIRED IMPORTED_TARGET
@@ -35,6 +38,7 @@ pkg_check_modules(hyprland_deps REQUIRED IMPORTED_TARGET
     wayland-server
     xkbcommon
     lua
+    hyprgraphics
     cairo
 )
 

@@ -1,5 +1,6 @@
 #include "overview.hpp"
 #include "glow.hpp"
+#include "icons.hpp"
 #include "overview_layout.hpp"
 #include "settings.hpp"
 
@@ -22,11 +23,17 @@
 #include <hyprland/protocols/wlr-layer-shell-unstable-v1.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/state/WorkspaceState.hpp>
+#include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/render/pass/TexPassElement.hpp>
+
+#include <hyprgraphics/image/Image.hpp>
 
 #include <linux/input-event-codes.h>
 
 #include <algorithm>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using Hyprutils::Math::Vector2D;
@@ -38,9 +45,15 @@ namespace hyprplane {
         // How it looks.
         constexpr float  DIM          = 0.45F; // wallpaper behind the matrix
         constexpr float  TILE_FILL    = 0.08F; // a workspace's frame, frosted
-        constexpr float  EMPTY_FILL   = 0.03F; // a cell with no workspace
-        constexpr double ROUNDING     = 12.0;  // logical px
-        constexpr auto   REFRESH      = std::chrono::milliseconds(50); // live tiles, 20 times a second
+        constexpr double ROUNDING     = 12.0;  // logical px, tiles and windows alike
+        constexpr auto   REFRESH      = std::chrono::milliseconds(200); // titles and moved windows
+        // A window inside a tile: a dark card with its app's icon and title.
+        const CHyprColor CARD_FILL{0.11, 0.11, 0.13, 0.94};
+        const CHyprColor CARD_BORDER{1, 1, 1, 0.16};
+        const CHyprColor TITLE_COLOUR{1, 1, 1, 0.88};
+        constexpr double ICON_SHARE = 0.42; // of the card's shorter side
+        constexpr double ICON_MIN = 12, ICON_MAX = 56;
+        constexpr double TITLE_PX = 11, TITLE_GAP = 5, CARD_PADDING = 6;
 
         struct SBorderStyle {
             CHyprColor colour;
@@ -51,17 +64,13 @@ namespace hyprplane {
         // it keeps protected. A using-declaration in a subclass names them;
         // the pointers still belong to IHyprRenderer and are called on it.
         struct SRendererAccess : Render::IHyprRenderer {
-            using IHyprRenderer::renderAllClientsForWorkspace;
             using IHyprRenderer::renderBackground;
             using IHyprRenderer::renderLayer;
         };
 
-        using RenderClientsFn = void (Render::IHyprRenderer::*)(Render::CRenderContext&, PHLMONITOR, PHLWORKSPACE, const Time::steady_tp&, Render::eSceneMode, const Vector2D&,
-                                                                const float&);
         using RenderBackgroundFn = void (Render::IHyprRenderer::*)(Render::CRenderContext&, PHLMONITOR);
         using RenderLayerFn      = void (Render::IHyprRenderer::*)(Render::CRenderContext&, PHLLS, PHLMONITOR, const Time::steady_tp&, bool, bool, bool);
 
-        constexpr RenderClientsFn RENDER_CLIENTS = &SRendererAccess::renderAllClientsForWorkspace;
         constexpr RenderBackgroundFn RENDER_BACKGROUND = &SRendererAccess::renderBackground;
         constexpr RenderLayerFn      RENDER_LAYER      = &SRendererAccess::renderLayer;
 
@@ -77,7 +86,10 @@ namespace hyprplane {
             std::vector<STile>             tiles;   // in the monitor's logical coordinates
             std::optional<WorkspaceNumber> current, selected;
             Vector2D                       laidOutFor; // the monitor size the tiles were laid out for
-            bool                           drawingTile = false;
+            // Textures by what they show; dropped on close.
+            std::unordered_map<std::string, SP<Render::ITexture>> icons, titles;
+            std::optional<icons::SSearch>                         iconSearch;
+            bool                                                  drawing = false;
 
             SP<CEventLoopTimer> refresh;
             CHyprSignalListener render, key, button, move, monitorRemoved;
@@ -116,6 +128,8 @@ namespace hyprplane {
             }
             s.tiles.clear();
             s.monitor.reset();
+            s.icons.clear();
+            s.titles.clear();
         }
 
         // Lays the tiles out for a monitor from the workspaces there are now.
@@ -194,13 +208,111 @@ namespace hyprplane {
 
         SBorderStyle borderOf(const STile& t) {
             const auto& s = state();
-            if (!t.tile.exists)
-                return {CHyprColor{1, 1, 1, 0.12}, 1};
             if (t.tile.id == s.selected)
                 return {accentColour(), 3};
             if (t.tile.id == s.current)
                 return {CHyprColor{1, 1, 1, 0.75}, 2};
             return {CHyprColor{1, 1, 1, 0.28}, 1};
+        }
+
+        SP<Render::ITexture> iconTexture(const std::string& windowClass, int px) {
+            auto&      s   = state();
+            const auto KEY = windowClass + "@" + std::to_string(px);
+            if (const auto IT = s.icons.find(KEY); IT != s.icons.end())
+                return IT->second;
+
+            SP<Render::ITexture> texture;
+            if (!s.iconSearch)
+                s.iconSearch = icons::fromEnvironment();
+            if (const auto PATH = icons::iconFor(windowClass, *s.iconSearch)) {
+                Hyprgraphics::CImage image(*PATH, Vector2D{double(px), double(px)});
+                if (image.success() && image.cairoSurface() && image.cairoSurface()->cairo())
+                    texture = g_pHyprRenderer->createTexture(image.cairoSurface()->cairo());
+            }
+            s.icons[KEY] = texture; // a miss is remembered too
+            return texture;
+        }
+
+        SP<Render::ITexture> titleTexture(const std::string& title, int px, int maxWidth) {
+            auto&      s   = state();
+            const auto KEY = std::to_string(px) + "|" + std::to_string(maxWidth) + "|" + title;
+            if (const auto IT = s.titles.find(KEY); IT != s.titles.end())
+                return IT->second;
+            if (s.titles.size() > 256)
+                s.titles.clear();
+            auto texture = title.empty() ? nullptr : g_pHyprRenderer->renderText(title, TITLE_COLOUR, px, false, "", maxWidth, 500);
+            s.titles[KEY] = texture;
+            return texture;
+        }
+
+        void addTexture(Render::CRenderContext& ctx, const SP<Render::ITexture>& tex, const CBox& box) {
+            CTexPassElement::SRenderData data;
+            data.tex = tex;
+            data.box = box;
+            ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(data)));
+        }
+
+        // A workspace's windows as cards where they sit on their monitor,
+        // scaled into the tile: the app's icon and title, not the content,
+        // which would be too small to read.
+        void drawWindows(Render::CRenderContext& ctx, const STile& t, const PHLWORKSPACE& workspace, const PHLMONITOR& owner, double scale) {
+            const double K = t.tile.box.w / owner->m_size.x; // owner logical px -> tile logical px
+
+            std::vector<PHLWINDOW> windows;
+            for (const auto& w : Desktop::windowState()->windows())
+                if (w && w->m_workspace == workspace && w->mapped() && !w->isHidden())
+                    windows.push_back(w);
+            // Floating windows lie on top of tiled ones.
+            std::ranges::stable_partition(windows, [](const auto& w) { return !w->isFloating(); });
+
+            for (const auto& w : windows) {
+                const auto POS  = w->position(Desktop::View::IGeometric::GEOMETRIC_GOAL) - owner->m_position;
+                const auto SIZE = w->size(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+
+                // In the tile, logical, clipped to it.
+                double x0 = t.tile.box.x + POS.x * K, y0 = t.tile.box.y + POS.y * K;
+                double x1 = x0 + SIZE.x * K, y1 = y0 + SIZE.y * K;
+                x0 = std::max(x0, t.tile.box.x), y0 = std::max(y0, t.tile.box.y);
+                x1 = std::min(x1, t.tile.box.x + t.tile.box.w), y1 = std::min(y1, t.tile.box.y + t.tile.box.h);
+                if (x1 - x0 < 4 || y1 - y0 < 4)
+                    continue;
+                const Rect CARD{x0, y0, x1 - x0, y1 - y0};
+                const auto BOX   = pixels(CARD, scale);
+                const int  ROUND = int(std::round(std::min(ROUNDING, std::min(CARD.w, CARD.h) / 2) * scale));
+
+                CRectPassElement::SRectData fill;
+                fill.box   = BOX;
+                fill.color = CARD_FILL;
+                fill.round = ROUND;
+                ctx.m_pass.add(makeUnique<CRectPassElement>(fill));
+
+                CBorderPassElement::SBorderData border;
+                border.box        = BOX;
+                border.grad1      = Config::CGradientValueData{CARD_BORDER};
+                border.round      = ROUND;
+                border.borderSize = std::max(1, int(std::round(scale)));
+                ctx.m_pass.add(makeUnique<CBorderPassElement>(border));
+
+                // The icon in the middle, the title under it if there is room.
+                const double ICON      = std::clamp(std::min(CARD.w, CARD.h) * ICON_SHARE, ICON_MIN, ICON_MAX);
+                const bool   FITS_ICON = ICON + 2 * CARD_PADDING <= std::min(CARD.w, CARD.h);
+                const bool   HAS_ROOM  = FITS_ICON && ICON + TITLE_GAP + TITLE_PX * 1.4 + 2 * CARD_PADDING <= CARD.h && CARD.w >= 40;
+                const auto   ICON_TEX  = FITS_ICON ? iconTexture(w->metadata().appID().empty() ? w->metadata().initialAppID() : w->metadata().appID(), int(std::round(ICON * scale))) : nullptr;
+                const auto   TITLE_TEX = HAS_ROOM ? titleTexture(w->metadata().title(), int(std::round(TITLE_PX * scale)), int((CARD.w - 2 * CARD_PADDING) * scale)) : nullptr;
+
+                const double TITLE_H  = TITLE_TEX ? TITLE_TEX->m_size.y / scale : 0;
+                const double ICON_H   = ICON_TEX ? ICON : 0;
+                const double CONTENT  = ICON_H + (ICON_TEX && TITLE_TEX ? TITLE_GAP : 0) + TITLE_H;
+                double       cy       = CARD.y + (CARD.h - CONTENT) / 2;
+                if (ICON_TEX) {
+                    addTexture(ctx, ICON_TEX, pixels({CARD.x + (CARD.w - ICON) / 2, cy, ICON, ICON}, scale));
+                    cy += ICON + TITLE_GAP;
+                }
+                if (TITLE_TEX) {
+                    const double W = TITLE_TEX->m_size.x / scale;
+                    addTexture(ctx, TITLE_TEX, pixels({CARD.x + (CARD.w - W) / 2, cy, W, TITLE_H}, scale));
+                }
+            }
         }
 
         void draw(Render::CRenderContext& ctx, const PHLMONITOR& monitor) {
@@ -236,30 +348,22 @@ namespace hyprplane {
 
             const int ROUND = int(std::round(ROUNDING * SCALE));
             for (const auto& t : s.tiles) {
+                // Empty cells keep their place in the grid, unseen.
+                if (!t.tile.exists)
+                    continue;
                 const auto BOX = pixels(t.tile.box, SCALE);
 
                 CRectPassElement::SRectData fill;
                 fill.box   = BOX;
-                fill.color = CHyprColor{1, 1, 1, t.tile.exists ? TILE_FILL : EMPTY_FILL};
+                fill.color = CHyprColor{1, 1, 1, TILE_FILL};
                 fill.round = ROUND;
-                fill.blur  = t.tile.exists;
+                fill.blur  = true;
                 ctx.m_pass.add(makeUnique<CRectPassElement>(fill));
 
                 const auto WORKSPACE = t.workspace.lock();
                 const auto OWNER     = t.owner.lock();
-                if (t.tile.exists && WORKSPACE && OWNER && OWNER->m_transformedSize.x > 0) {
-                    // The workspace's own windows only, scaled into the tile,
-                    // drawn as on their own monitor: Hyprland clips a surface
-                    // by where it would be before scaling, so that has to be
-                    // on screen. (Limit: a monitor larger in pixels than this
-                    // one gets its tiles cropped.) Hyprland moves first and
-                    // scales after, so the move is in unscaled pixels.
-                    const float SCALE_TO_TILE = float(BOX.w / OWNER->m_transformedSize.x);
-                    s.drawingTile             = true;
-                    (renderer->*RENDER_CLIENTS)(ctx, OWNER, WORKSPACE, NOW, Render::eSceneMode::WORKSPACE_WINDOWS, Vector2D{BOX.x, BOX.y} / SCALE_TO_TILE,
-                                                SCALE_TO_TILE);
-                    s.drawingTile = false;
-                }
+                if (WORKSPACE && OWNER && OWNER->m_size.x > 0)
+                    drawWindows(ctx, t, WORKSPACE, OWNER, SCALE);
 
                 const auto                     STYLE = borderOf(t);
                 CBorderPassElement::SBorderData border;
@@ -346,9 +450,12 @@ namespace hyprplane {
 
         s.render = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& e) {
             auto& s = state();
-            if (!s.open || s.drawingTile || e.stage != RENDER_POST_WINDOWS || !e.context || !e.monitor)
+            if (!s.open || s.drawing || e.stage != RENDER_POST_WINDOWS || !e.context || !e.monitor)
                 return;
+            // Guarded: drawing layers again might fire render events again.
+            s.drawing = true;
             draw(e.context->get(), e.monitor);
+            s.drawing = false;
         });
 
         s.key = Event::bus()->m_events.input.keyboard.key.listen([](const IKeyboard::SKeyEvent& e, Event::SCallbackInfo& info) {
@@ -405,10 +512,6 @@ namespace hyprplane {
 
     bool overview::isOpen() {
         return state().open;
-    }
-
-    bool overview::drawingTile() {
-        return state().drawingTile;
     }
 
     void overview::press(uint32_t keycode) {

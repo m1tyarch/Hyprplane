@@ -32,7 +32,8 @@ below; let go and it slides on from where your fingers left it.
   letting go would cross, the disc fills with your border accent, the arrow
   turns into a check and the disc gives a small pop (`cross_hint`)
 - an overview (`hl.plugin.hyprplane.overview()`, bind it to a key): every
-  workspace at once as a matrix of frosted tiles with their windows in them,
+  workspace at once as a matrix of frosted tiles, each window in them a card
+  with its app's icon (from the GTK icon theme) and title,
   the external monitor's row set apart above, over the dimmed wallpaper;
   other monitors show just their wallpaper meanwhile. Arrow keys and Enter, a
   click or hover, Escape or the key again to close

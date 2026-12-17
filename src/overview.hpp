@@ -24,10 +24,6 @@ namespace hyprplane::overview {
     void toggle();
     bool isOpen();
 
-    // True while a tile's windows are being drawn. Hyprland's render events
-    // fire again inside that; anything drawing on them should stay out.
-    bool drawingTile();
-
     // For the synthetic input of debug builds: what a key press or a click
     // at a global point would do.
     void press(uint32_t keycode);

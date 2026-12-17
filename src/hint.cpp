@@ -1,7 +1,6 @@
 #include "hint.hpp"
 #include "glow.hpp"
 #include "glyph.hpp"
-#include "overview.hpp"
 #include "settings.hpp"
 
 #include <hyprland/src/Compositor.hpp>
@@ -230,7 +229,7 @@ namespace hyprplane {
 
         // On top of windows, like the glow.
         s.render = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& e) {
-            if (e.stage != RENDER_POST_WINDOWS || !e.context || !e.monitor || e.monitor != state().monitor.lock() || overview::drawingTile())
+            if (e.stage != RENDER_POST_WINDOWS || !e.context || !e.monitor || e.monitor != state().monitor.lock())
                 return;
             draw(e.context->get(), e.monitor);
         });
