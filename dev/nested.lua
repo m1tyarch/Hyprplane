@@ -22,7 +22,7 @@ hl.curve("easeOutExpo", { type = "bezier", points = { {0.16, 1}, {0.3, 1} } })
 hl.animation({ leaf = "fadeIn",  enabled = true, speed = 1.5, bezier = "easeOutExpo" })
 hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.2, bezier = "easeOutExpo" })
 
-hl.curve("wsSwipe", { type = "spring", stiffness = 340, damping = 31, mass = 1 })
+hl.curve("wsSwipe", { type = "spring", stiffness = 700, damping = 45, mass = 1 })
 
 hl.plugin.load(os.getenv("HYPRPLANE_SO"))
 
