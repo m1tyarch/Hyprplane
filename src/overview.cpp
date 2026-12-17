@@ -37,6 +37,7 @@
 #include <cairo/cairo.h>
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -68,6 +69,10 @@ namespace hyprplane {
         constexpr float       RING_SPEED = 1.5F;
         // Two workspaces trading places: on the zoom's curve, quicker.
         constexpr float       SWAP_SPEED = 2.6F;
+        // A deleted workspace's tile sinks away: shrinking this much, fading out.
+        constexpr const char* VANISH_CURVE  = "hyprplaneOverviewVanish";
+        constexpr float       VANISH_SPEED  = 2.2F;
+        constexpr double      VANISH_SHRINK = 0.22;
 
         struct SBorderStyle {
             CHyprColor colour;
@@ -120,6 +125,17 @@ namespace hyprplane {
             std::unordered_map<WorkspaceNumber, Rect>          slideFrom;
             PHLANIMVAR<float>                                  swap;
             SP<Hyprutils::Animation::SAnimationPropertyConfig> swapCurve;
+            // A deleted workspace: its tile sinks away as vanish goes 0..1,
+            // then the matrix closes up; hidden till the overview closes
+            // (windows asking to save first may still be there).
+            std::optional<WorkspaceNumber>                     dying;
+            std::vector<WorkspaceNumber>                       hidden;
+            PHLANIMVAR<float>                                  vanish;
+            // Sunk: its windows asked to close; waiting a little for them
+            // to go before the matrix closes up.
+            SP<CEventLoopTimer>                                closeWait;
+            int                                                waited = 0;
+            SP<Hyprutils::Animation::SAnimationPropertyConfig> vanishCurve;
             std::vector<STile>             tiles;   // in the monitor's logical coordinates
             std::optional<WorkspaceNumber> current, selected;
             Vector2D                       laidOutFor; // the monitor size the tiles were laid out for
@@ -214,6 +230,18 @@ namespace hyprplane {
         // The end of zooming back in: nothing of the overview is left.
         void finish() {
             auto& s = state();
+            // Closed mid-delete, before its windows were asked: ask now.
+            if (s.dying && s.vanish && s.vanish->value() < 1.F) {
+                if (const auto* T = tileOf(s.dying); T && T->workspace.lock()) {
+                    const auto             WS = T->workspace.lock();
+                    std::vector<PHLWINDOW> windows;
+                    for (const auto& w : Desktop::windowState()->windows())
+                        if (w && w->m_workspace == WS)
+                            windows.push_back(w);
+                    for (const auto& w : windows)
+                        (void)Config::Actions::closeWindow(w);
+                }
+            }
             s.open    = false;
             s.closing = false;
             if (s.refresh)
@@ -221,6 +249,10 @@ namespace hyprplane {
             damageAll();
             s.tiles.clear();
             s.slideFrom.clear();
+            s.hidden.clear();
+            s.dying.reset();
+            if (s.closeWait)
+                s.closeWait->updateTimeout(std::nullopt);
             s.monitor.reset();
             s.focus.reset();
             s.icons.clear();
@@ -300,6 +332,8 @@ namespace hyprplane {
                     continue;
                 // Emptied and not on screen: on its way out (Hyprland drops it).
                 if (WS->getWindowCount() == 0 && OWNER->m_activeWorkspace != WS)
+                    continue;
+                if (std::ranges::find(s.hidden, *ID) != s.hidden.end())
                     continue;
                 found.push_back({WS, OWNER, *CELL});
                 input.workspaces.push_back({.id = *ID, .row = CELL->row, .col = CELL->col});
@@ -628,7 +662,17 @@ namespace hyprplane {
                 // Empty cells keep their place in the grid, unseen.
                 if (!t.tile.exists)
                     continue;
-                const Rect TILE = FOCUS ? zoomed(drawnBox(t), FOCUS->tile.box, SCREEN, ZOOM) : drawnBox(t);
+                Rect TILE = FOCUS ? zoomed(drawnBox(t), FOCUS->tile.box, SCREEN, ZOOM) : drawnBox(t);
+                // Sinking away: smaller about its middle, fading.
+                float fade = 1.F;
+                if (s.dying == t.tile.id && s.vanish) {
+                    const double V = std::clamp(double(s.vanish->value()), 0.0, 1.0);
+                    const double K = 1.0 - VANISH_SHRINK * V;
+                    TILE           = {TILE.x + TILE.w * (1 - K) / 2, TILE.y + TILE.h * (1 - K) / 2, TILE.w * K, TILE.h * K};
+                    fade           = float(1.0 - V);
+                    if (fade <= 0.F)
+                        continue;
+                }
                 // Off screen while zoomed in: nothing to draw.
                 if (TILE.x >= SCREEN.w || TILE.y >= SCREEN.h || TILE.x + TILE.w <= 0 || TILE.y + TILE.h <= 0)
                     continue;
@@ -640,7 +684,7 @@ namespace hyprplane {
 
                 CRectPassElement::SRectData fill;
                 fill.box   = BOX;
-                fill.color = CHyprColor{1, 1, 1, float(TILE_FILL * ZOOM)};
+                fill.color = CHyprColor{1, 1, 1, float(TILE_FILL * ZOOM) * fade};
                 fill.round = ROUND;
                 fill.blur  = true;
                 // The frost comes up with the zoom: at the start the tile is
@@ -660,12 +704,12 @@ namespace hyprplane {
                     cards          = float(T * T * (3 - 2 * T));
                 }
                 if (WORKSPACE && OWNER && OWNER->m_size.x > 0 && cards > 0.F)
-                    drawWindows(ctx, TILE, WORKSPACE, OWNER, SCALE, cards);
+                    drawWindows(ctx, TILE, WORKSPACE, OWNER, SCALE, cards * fade);
 
                 const auto                     STYLE = borderOf(t);
                 CBorderPassElement::SBorderData border;
                 border.box        = BOX;
-                border.grad1      = Config::CGradientValueData{STYLE.colour.modifyA(STYLE.colour.a * ZOOM)};
+                border.grad1      = Config::CGradientValueData{STYLE.colour.modifyA(STYLE.colour.a * ZOOM * fade)};
                 border.round      = ROUND;
                 border.borderSize = STYLE.width; // logical: Hyprland scales it
                 ctx.m_pass.add(makeUnique<CBorderPassElement>(border));
@@ -786,6 +830,181 @@ namespace hyprplane {
             damageAll();
         }
 
+        // The deleted tile has sunk away: the matrix closes up without it,
+        // every tile gliding to its new place. If it was on screen, its
+        // monitor goes to the tile now selected.
+        void vanished() {
+            auto& s = state();
+            if (!s.dying)
+                return;
+            const auto ID      = *s.dying;
+            const auto MONITOR = s.monitor.lock();
+            s.dying.reset();
+            if (!MONITOR)
+                return;
+
+            std::unordered_map<WorkspaceNumber, Rect> from;
+            PHLWORKSPACE                              gone;
+            PHLMONITOR                                owner;
+            for (const auto& t : s.tiles) {
+                if (!t.tile.exists)
+                    continue;
+                from[t.tile.id] = drawnBox(t);
+                if (t.tile.id == ID) {
+                    gone  = t.workspace.lock();
+                    owner = t.owner.lock();
+                }
+            }
+            const auto& SCHEME = settings().scheme;
+            const auto  CELL   = cellOf(ID, SCHEME);
+            if (!gone || !owner || !CELL)
+                return;
+            const bool WAS_ACTIVE = owner->m_activeWorkspace == gone;
+
+            // Closed for good: the rest of its row closes up, each workspace
+            // one column left. Still a window there (one asking to save
+            // first): the cell stays, hidden, so nothing mixes with it.
+            std::vector<std::pair<WorkspaceNumber, WorkspaceNumber>> moved; // old, new
+            PHLWORKSPACE                                             activeNow;
+            if (gone->getWindowCount() == 0) {
+                std::vector<const STile*> after;
+                for (const auto& t : s.tiles)
+                    if (t.tile.exists && t.tile.row == CELL->row && t.tile.col > CELL->col && t.owner.lock() == owner)
+                        after.push_back(&t);
+                std::ranges::sort(after, {}, [](const STile* t) { return t->tile.col; });
+                int col = CELL->col;
+                for (const auto* t : after) {
+                    const auto OLD = t->workspace.lock();
+                    if (!OLD)
+                        continue;
+                    const auto NEW_ID = idOf({.row = CELL->row, .col = col}, SCHEME);
+                    auto       to     = findWorkspace(NEW_ID, owner);
+                    if (!to)
+                        to = State::Workspace::state()->create(targetOf(NEW_ID, owner), owner);
+                    if (!to)
+                        break;
+                    std::vector<PHLWINDOW> windows;
+                    for (const auto& w : Desktop::windowState()->windows())
+                        if (w && w->m_workspace == OLD)
+                            windows.push_back(w);
+                    for (const auto& w : windows)
+                        Desktop::globalWindowController()->moveWindowToWorkspace(w, to);
+                    if (owner->m_activeWorkspace == OLD)
+                        activeNow = to;
+                    moved.emplace_back(t->tile.id, NEW_ID);
+                    col++;
+                }
+            } else
+                s.hidden.push_back(ID);
+
+            const auto MAP = [&](std::optional<WorkspaceNumber> id) -> std::optional<WorkspaceNumber> {
+                for (const auto& [o, n] : moved)
+                    if (id == o)
+                        return n;
+                return id;
+            };
+            s.selected = MAP(s.selected);
+
+            // The screen: still on what it showed, or, if that was the one
+            // deleted, on the tile now selected.
+            if (WAS_ACTIVE && s.selected && *s.selected != ID) {
+                const auto* NEXT = tileOf(s.selected);
+                const auto  WS   = findWorkspace(*s.selected, owner);
+                if (WS && (!NEXT || NEXT->owner.lock() == owner))
+                    activeNow = WS;
+            }
+            if (WAS_ACTIVE && s.selected && *s.selected == ID && !moved.empty())
+                activeNow = gone; // the next one moved into its cell
+            if (activeNow && owner->m_activeWorkspace != activeNow)
+                switchNow(owner, activeNow);
+
+            if (s.current == ID && WAS_ACTIVE)
+                if (const auto N = activeNow ? activeNow->numberedID() : std::nullopt)
+                    s.current = WorkspaceNumber(*N);
+            else
+                s.current = MAP(s.current);
+            s.focus = s.focus == ID ? s.current : MAP(s.focus);
+
+            std::unordered_map<WorkspaceNumber, Rect> glide = from;
+            glide.erase(ID);
+            for (const auto& [o, n] : moved)
+                glide.erase(o);
+            for (const auto& [o, n] : moved)
+                glide[n] = from[o];
+
+            layout(MONITOR);
+            s.slideFrom = std::move(glide);
+            if (s.swap) {
+                s.swap->setValueAndWarp(0.F);
+                *s.swap = 1.F;
+            }
+            if (const auto* T = tileOf(s.selected)) {
+                s.ringFrom = s.ringTo = cornersOf(T->tile.box);
+                if (s.ringMove)
+                    s.ringMove->setValueAndWarp(1.F);
+            } else
+                s.selected.reset();
+            damageAll();
+        }
+
+        // The tile has sunk: its windows are asked to close now (their cards
+        // went down with it), and the matrix closes up once they have gone,
+        // or after a moment if one stays (asking to save first).
+        constexpr auto CLOSE_POLL  = std::chrono::milliseconds(25);
+        constexpr int  CLOSE_TRIES = 24; // 600 ms
+
+        PHLWORKSPACE dyingWorkspace() {
+            const auto* T = tileOf(state().dying);
+            return T ? T->workspace.lock() : nullptr;
+        }
+
+        void sunk() {
+            auto&      s  = state();
+            const auto WS = dyingWorkspace();
+            if (!WS) {
+                vanished();
+                return;
+            }
+            std::vector<PHLWINDOW> windows;
+            for (const auto& w : Desktop::windowState()->windows())
+                if (w && w->m_workspace == WS)
+                    windows.push_back(w);
+            for (const auto& w : windows)
+                (void)Config::Actions::closeWindow(w);
+            s.waited = 0;
+            if (s.closeWait)
+                s.closeWait->updateTimeout(CLOSE_POLL);
+            else
+                vanished();
+        }
+
+        // Delete: the selected workspace's tile sinks away while the ring
+        // goes on to a neighbour; then its windows are closed.
+        void deleteSelected() {
+            auto&       s    = state();
+            const auto* TILE = tileOf(s.selected);
+            if (!TILE || s.dying || !s.vanish)
+                return;
+            const auto ID = TILE->tile.id;
+            const auto WS = TILE->workspace.lock();
+            if (!WS)
+                return;
+
+            // Where the selection goes: the next tile along, else back, else
+            // the rows below or above.
+            std::optional<WorkspaceNumber> next;
+            for (const auto D : {Direction::Right, Direction::Left, Direction::Down, Direction::Up})
+                if ((next = neighbourTile(plainTiles(), ID, D)))
+                    break;
+
+            s.dying = ID;
+            s.vanish->setValueAndWarp(0.F);
+            *s.vanish = 1.F;
+            if (next)
+                select(next);
+            damageAll();
+        }
+
         // Handles a key while open. Returns whether it is swallowed: every
         // key but modifiers is, so nothing types into a window you cannot see.
         bool onKey(uint32_t key, bool pressed, bool ctrl = false) {
@@ -819,6 +1038,7 @@ namespace hyprplane {
                 case KEY_SPACE: close(state().selected); break;
                 case KEY_ESC:
                 case KEY_TAB: close(std::nullopt); break; // Tab: the shortcut again
+                case KEY_DELETE: deleteSelected(); break;
                 default: break;
             }
             return true;
@@ -843,6 +1063,7 @@ namespace hyprplane {
         s.reloaded                  = Event::bus()->m_events.config.reloaded.listen([] {
             Animation::mgr()->addBezierWithName(ZOOM_CURVE, {0.16, 1.0}, {0.3, 1.0});
             Animation::mgr()->addBezierWithName(RING_CURVE, {0.0, 0.0}, {1.0, 1.0});
+            Animation::mgr()->addBezierWithName(VANISH_CURVE, {0.4, 0.0}, {0.8, 0.6});
         });
         s.zoomCurve                 = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
         s.zoomCurve->overridden     = true;
@@ -881,6 +1102,43 @@ namespace hyprplane {
         s.swapCurve->internalEnabled = 1;
         s.swapCurve->pValues         = s.swapCurve;
         Animation::mgr()->createAnimation(1.F, s.swap, s.swapCurve, AVARDAMAGE_NONE);
+
+        // Sinks: slow to start, then gone.
+        const auto VANISH = [] { Animation::mgr()->addBezierWithName(VANISH_CURVE, {0.4, 0.0}, {0.8, 0.6}); };
+        VANISH();
+        s.vanishCurve                  = makeShared<Hyprutils::Animation::SAnimationPropertyConfig>();
+        s.vanishCurve->overridden      = true;
+        s.vanishCurve->internalBezier  = VANISH_CURVE;
+        s.vanishCurve->internalSpeed   = VANISH_SPEED;
+        s.vanishCurve->internalEnabled = 1;
+        s.vanishCurve->pValues         = s.vanishCurve;
+        Animation::mgr()->createAnimation(0.F, s.vanish, s.vanishCurve, AVARDAMAGE_NONE);
+        s.closeWait = makeShared<CEventLoopTimer>(
+            std::nullopt,
+            [](SP<CEventLoopTimer> self, void*) {
+                auto&      s  = state();
+                if (!s.dying)
+                    return;
+                const auto WS = dyingWorkspace();
+                if (WS && WS->getWindowCount() > 0 && ++s.waited < CLOSE_TRIES) {
+                    self->updateTimeout(CLOSE_POLL);
+                    return;
+                }
+                vanished();
+            },
+            nullptr);
+        g_pEventLoopManager->addTimer(s.closeWait);
+
+        s.vanish->setUpdateCallback([](auto) {
+            if (const auto MONITOR = state().monitor.lock())
+                g_pHyprRenderer->damageMonitor(MONITOR);
+        });
+        s.vanish->setCallbackOnEnd(
+            [](auto) {
+                if (state().dying && state().vanish->value() >= 1.F)
+                    sunk();
+            },
+            false);
         s.swap->setUpdateCallback([](auto) {
             if (const auto MONITOR = state().monitor.lock())
                 g_pHyprRenderer->damageMonitor(MONITOR);
@@ -961,11 +1219,15 @@ namespace hyprplane {
         s.move.reset();
         s.monitorRemoved.reset();
         s.reloaded.reset();
-        for (auto* var : {&s.zoom, &s.ringMove, &s.swap}) {
+        for (auto* var : {&s.zoom, &s.ringMove, &s.swap, &s.vanish}) {
             if (*var) {
                 (*var)->resetAllCallbacks();
                 var->reset();
             }
+        }
+        if (s.closeWait) {
+            g_pEventLoopManager->removeTimer(s.closeWait);
+            s.closeWait.reset();
         }
         if (s.refresh) {
             g_pEventLoopManager->removeTimer(s.refresh);

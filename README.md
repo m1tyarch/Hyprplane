@@ -47,7 +47,9 @@ below; let go and it slides on from where your fingers left it.
   together to open, apart to go into the selected workspace. Arrow keys and Enter, a
   click or hover, Escape or the key again to close. Ctrl+arrows move the
   selected workspace one cell over, trading places (all windows) with the
-  one there, the tiles gliding to their new places
+  one there, the tiles gliding to their new places. Delete takes the selected
+  workspace away: its tile sinks and fades, its windows are asked to close,
+  and the rest of its row closes up (unless a window stays, asking to save)
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses
 
