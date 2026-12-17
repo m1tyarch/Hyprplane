@@ -28,8 +28,9 @@ below; let go and it slides on from where your fingers left it.
 - a swipe off the edge of the plane toward another monitor (one whose edge
   touches this one's) moves focus there, as hard a swipe as a workspace move
   takes; the workspace springs back like at any dead end. While you pull, an
-  arrow in the gap points to that monitor and turns into a check mark once
-  letting go would cross (`cross_hint`)
+  arrow in the gap points to that monitor with a ring filling around it; once
+  letting go would cross, the disc fills with your border accent, the arrow
+  turns into a check and the disc gives a small pop (`cross_hint`)
 - no hooks into Hyprland internals: it registers an ordinary gesture and drives
   the same workspace render offsets Hyprland's swipe uses
 

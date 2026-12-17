@@ -1,8 +1,10 @@
 #pragma once
 
 // While a swipe pulls the workspace off the edge of the plane toward another
-// monitor, an arrow in the gap it opens points there and folds into a check
-// mark once letting go would cross. See glyph.hpp for its shape.
+// monitor, an arrow in the gap it opens points there, with a ring filling as
+// the pull builds up. Once letting go would cross, the disc fills with the
+// border accent, the arrow turns into a check and the disc gives a little
+// pop. See glyph.hpp for the shapes and curves.
 
 #include "grid.hpp"
 

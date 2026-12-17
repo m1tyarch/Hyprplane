@@ -103,8 +103,23 @@ namespace hyprplane {
         };
     }
 
-    double hintMorph(double progress) {
-        return smoothstep(0.35, 1.0, progress);
+    double ringFill(double progress) {
+        return std::clamp(progress, 0.0, 1.0);
+    }
+
+    bool armedAt(double progress) {
+        return progress >= 1.0;
+    }
+
+    double popScale(double t) {
+        if (t <= 0.0 || t >= 1.0)
+            return 1.0;
+        return 1.0 + (POP_PEAK - 1.0) * std::sin(M_PI * t);
+    }
+
+    bool isLight(double r, double g, double b) {
+        // Relative luminance, near enough for a yes or no.
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6;
     }
 
     double hintOpacity(double progress) {

@@ -8,8 +8,13 @@
 #include "grid.hpp"
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
+#include <hyprland/src/helpers/Color.hpp>
 
 namespace hyprplane {
+
+    // The first colour of the user's focused-window border, opaque: the
+    // accent the plane's own drawings use, so they belong to the desktop.
+    CHyprColor accentColour();
 
     namespace glow {
 

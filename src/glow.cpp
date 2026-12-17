@@ -72,16 +72,6 @@ namespace hyprplane {
             Animation::mgr()->addBezierWithName(CURVE, {0.37, 0.0}, {0.63, 1.0});
         }
 
-        // The glow takes the accent colour of the user's focused-window border,
-        // so it belongs to the rest of their desktop.
-        CHyprColor accent() {
-            static auto PACTIVE   = CConfigValue<Config::IComplexConfigValue>("general:col.active_border");
-            const auto* GRADIENT  = sc<Config::CGradientValueData*>(PACTIVE.ptr());
-            CHyprColor  colour    = GRADIENT && !GRADIENT->m_colors.empty() ? GRADIENT->m_colors.front() : CHyprColor{1.0, 1.0, 1.0, 1.0};
-            colour.a              = 1.0;
-            return colour;
-        }
-
         void rise() {
             auto& s = state();
             s.strength->setConfig(s.rise);
@@ -121,7 +111,7 @@ namespace hyprplane {
             const double H     = monitor->m_transformedSize.y;
             const double DEPTH_PX = std::round(std::min(W, H) * DEPTH);
             const double STEP  = DEPTH_PX / STRIPS;
-            const auto   COLOUR = accent();
+            const auto   COLOUR = accentColour();
 
             for (int i = 0; i < STRIPS; i++) {
                 // Quadratic falloff from the edge inward.
@@ -145,6 +135,14 @@ namespace hyprplane {
             }
         }
 
+    }
+
+    CHyprColor accentColour() {
+        static auto PACTIVE  = CConfigValue<Config::IComplexConfigValue>("general:col.active_border");
+        const auto* GRADIENT = sc<Config::CGradientValueData*>(PACTIVE.ptr());
+        CHyprColor  colour   = GRADIENT && !GRADIENT->m_colors.empty() ? GRADIENT->m_colors.front() : CHyprColor{1.0, 1.0, 1.0, 1.0};
+        colour.a             = 1.0;
+        return colour;
     }
 
     void glow::init() {

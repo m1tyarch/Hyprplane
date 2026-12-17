@@ -24,10 +24,20 @@ namespace hyprplane {
     // upright check mark, whatever the direction). Clamped to 0..1.
     Glyph  glyphAt(double morph, Edge toward);
 
-    // From how far the pull has come (1 = letting go would cross, may exceed
-    // 1) to how far the arrow has folded into a check: it stays an arrow
-    // through the first third, then folds smoothly, done exactly at 1.
-    double hintMorph(double progress);
+    // How much of the ring around the glyph is drawn for a pull `progress`
+    // (1 = letting go would cross): it closes exactly at the threshold.
+    double ringFill(double progress);
+
+    // Whether the hint shows the check: exactly when letting go would cross.
+    bool   armedAt(double progress);
+
+    // The little bump in size when the check appears, over t = 0..1 of its
+    // run: 1 at both ends, POP_PEAK halfway.
+    inline constexpr double POP_PEAK = 1.10;
+    double popScale(double t);
+
+    // Whether a colour is light enough that a glyph on it should be dark.
+    bool   isLight(double r, double g, double b);
 
     // How visible the hint is: fades in over the first quarter of the pull.
     double hintOpacity(double progress);

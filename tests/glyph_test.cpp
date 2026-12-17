@@ -89,24 +89,47 @@ static void testMorphIsContinuousAndContained() {
 }
 
 static void testProgressCurves() {
-    // Morph: an arrow while the pull is short, a check exactly at the commit
-    // threshold (progress 1), smooth and monotonic between.
-    CHECK(hintMorph(0.0) == 0.0);
-    CHECK(hintMorph(0.3) == 0.0);
-    CHECK(hintMorph(1.0) == 1.0);
-    CHECK(hintMorph(3.0) == 1.0);
+    // The ring fills with the pull and is full exactly at the threshold.
+    CHECK(ringFill(0.0) == 0.0);
+    CHECK(ringFill(0.5) == 0.5);
+    CHECK(ringFill(1.0) == 1.0);
+    CHECK(ringFill(1.7) == 1.0);
+    CHECK(ringFill(-0.2) == 0.0);
+
+    // Armed (shows the check) exactly when letting go would cross: the same
+    // test the swipe uses, so the check never lies.
+    CHECK(!armedAt(0.0));
+    CHECK(!armedAt(0.999));
+    CHECK(armedAt(1.0));
+    CHECK(armedAt(2.0));
+
     // Visible almost at once, fully by a quarter of the way.
     CHECK(hintOpacity(0.0) == 0.0);
     CHECK(hintOpacity(0.25) == 1.0);
     CHECK(hintOpacity(5.0) == 1.0);
-    double m = 0, o = 0;
+    double o = 0;
     for (int i = 0; i <= 120; i++) {
-        const double P = i / 100.0;
-        CHECK(hintMorph(P) >= m);
-        CHECK(hintOpacity(P) >= o);
-        m = hintMorph(P);
-        o = hintOpacity(P);
+        CHECK(hintOpacity(i / 100.0) >= o);
+        o = hintOpacity(i / 100.0);
     }
+}
+
+static void testPop() {
+    // A bump: at rest before and after, biggest halfway, never smaller.
+    CHECK(popScale(0.0) == 1.0);
+    CHECK(std::abs(popScale(1.0) - 1.0) < 1e-9);
+    CHECK(popScale(0.5) > 1.05 && popScale(0.5) <= POP_PEAK + 1e-9);
+    for (int i = 0; i <= 100; i++)
+        CHECK(popScale(i / 100.0) >= 1.0 - 1e-9 && popScale(i / 100.0) <= POP_PEAK + 1e-9);
+    CHECK(popScale(-1.0) == 1.0);
+    CHECK(std::abs(popScale(3.0) - 1.0) < 1e-9);
+}
+
+static void testLightColour() {
+    CHECK(isLight(1, 1, 1));
+    CHECK(!isLight(0, 0, 0));
+    CHECK(isLight(1, 1, 0));       // yellow is light
+    CHECK(!isLight(0.2, 0.3, 0.9)); // saturated blue is not
 }
 
 int main() {
@@ -114,6 +137,8 @@ int main() {
     testCheckIsUprightWhateverTheDirection();
     testMorphIsContinuousAndContained();
     testProgressCurves();
+    testPop();
+    testLightColour();
 
     if (g_failures) {
         std::printf("%d check(s) failed\n", g_failures);
