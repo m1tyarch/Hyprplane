@@ -692,10 +692,15 @@ namespace hyprplane {
                 fill.blurA = float(ZOOM);
                 ctx.m_pass.add(makeUnique<CRectPassElement>(fill));
 
-                // While zooming, the workspace zoomed from or into is itself,
-                // live, and its cards come up over the windows as it shrinks.
+                // Zooming out: the cards at once (in the first few frames),
+                // the windows' content gone. Zooming back in: the workspace
+                // is itself, live, the cards giving way to it as it grows,
+                // so the real windows take over where it lands.
                 float cards = 1.F;
-                if (IS_FOCUS && ZOOM < 1.0 && WORKSPACE && OWNER == monitor) {
+                if (IS_FOCUS && ZOOM < 1.0 && !s.closing) {
+                    const double T = std::clamp(ZOOM / 0.12, 0.0, 1.0);
+                    cards          = float(T * T * (3 - 2 * T));
+                } else if (IS_FOCUS && ZOOM < 1.0 && WORKSPACE && OWNER == monitor) {
                     const float SCALE_TO_TILE = float(BOX.w / monitor->m_transformedSize.x);
                     s.drawingTile             = true;
                     (renderer->*RENDER_CLIENTS)(ctx, monitor, WORKSPACE, NOW, Render::eSceneMode::WORKSPACE_WINDOWS, Vector2D{BOX.x, BOX.y} / SCALE_TO_TILE, SCALE_TO_TILE);
