@@ -7,6 +7,10 @@ without a caption.
 
     props.py <place> <time>               open one window (GTK 4)
     props.py --png <dir> [width height]   render every scene to PNG, no GTK
+    props.py --icons <dir>                render every scene as an app icon
+
+Each scene has its own app id, so the overview can show the scene itself as
+the window's icon (stage.sh writes the .desktop files that point there).
 """
 
 import math
@@ -200,6 +204,27 @@ def title(place, time):
     return f"{place.capitalize()} · {time.capitalize()}"
 
 
+def app_id(place, time):
+    return f"{APP_ID}.{place}_{time}"
+
+
+def render_icons(directory, size=256):
+    # A rounded square like an app icon, the scene inside it.
+    radius = size * 0.22
+    for place in PLACES:
+        for time in TIMES:
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+            cr = cairo.Context(surface)
+            cr.new_sub_path()
+            for cx, cy, start in ((size - radius, radius, -0.5), (size - radius, size - radius, 0),
+                                  (radius, size - radius, 0.5), (radius, radius, 1)):
+                cr.arc(cx, cy, radius, start * math.pi, (start + 0.5) * math.pi)
+            cr.close_path()
+            cr.clip()
+            paint(cr, size, size, place, time)
+            surface.write_to_png(f"{directory}/{place}-{time}.png")
+
+
 def render_png(directory, w=1600, h=1000):
     for place in PLACES:
         for time in TIMES:
@@ -221,7 +246,7 @@ def open_window(place, time):
         win.set_child(area)
         win.present()
 
-    app = Gtk.Application(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+    app = Gtk.Application(application_id=app_id(place, time), flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.connect("activate", activate)
     app.run([])
 
@@ -230,6 +255,8 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["--png"] and len(args) in (2, 4):
         render_png(args[1], *map(int, args[2:]))
+    elif args[:1] == ["--icons"] and len(args) == 2:
+        render_icons(args[1])
     elif len(args) == 2 and args[0] in PLACES and args[1] in TIMES:
         open_window(*args)
     else:
