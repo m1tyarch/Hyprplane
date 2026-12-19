@@ -10,6 +10,25 @@ row and vertical swipes are not possible at all. hyprplane gives every axis its
 own swipe: swipe halfway up and you see half of this row and half of the one
 below; let go and it slides on from where your fingers left it.
 
+![Two axes: a swipe right goes from the hills to the sea, a swipe down from day to night](media/axes.webp)
+
+Two axes: sideways changes the place, down changes the time of day.
+
+![A slow swipe stops halfway between day and night, rocks back and forth, then settles on night](media/follow.webp)
+
+Follows your fingers 1:1. Stop halfway and the plane waits.
+
+![A swipe past the last workspace pulls it a little way and it springs back](media/edge.webp)
+
+At the edge the plane gives like rubber and springs back.
+
+![The overview: six workspaces as a matrix of tiles, the selection moving across them](media/overview.webp)
+
+Overview: the whole matrix at once.
+
+The windows in these clips come from [`dev/demo`](dev/demo): painted scenes,
+places as columns and times of day as rows.
+
 - 1:1 swipes horizontally and vertically, with the same distance, cancel ratio
   and flick speed as Hyprland's `gestures:workspace_swipe_*` settings
 - keyboard and mouse moves with the same rules, sliding along their own axis
